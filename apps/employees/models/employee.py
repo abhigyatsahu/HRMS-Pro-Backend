@@ -1,4 +1,7 @@
 import uuid
+
+from django.conf import settings
+
 from apps.employees.managers.employee import EmployeeManager
 from apps.employees.querysets.employee import EmployeeQuerySet
 from django.db import models
@@ -19,7 +22,13 @@ class Employee(SoftDeleteModel):
     # -------------------------------------------------------------------------
     # Identity
     # -------------------------------------------------------------------------
-
+    user = models.OneToOneField(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        related_name="employee_profile",
+        null=True,
+        blank=True,
+    )
 
     uuid = models.UUIDField(
         default=uuid.uuid4,

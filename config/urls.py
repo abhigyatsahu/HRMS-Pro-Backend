@@ -51,6 +51,11 @@ urlpatterns = [
             "apps.employees.api.urls"
         ),
     ),
+    path(
+        "api/attendance/",
+        include("apps.attendance.api.urls"),
+    ),
+    path("api/leaves/", include("apps.leaves.api.urls")),
     path("admin/", admin.site.urls),
     path(
         "api/schema/",
