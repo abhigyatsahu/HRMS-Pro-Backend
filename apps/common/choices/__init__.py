@@ -7,8 +7,9 @@ from .leave import *
 from .status import *
 
 __all__ = [
-    "AttendanceStatus",
-    "LeaveStatus",
+    "AttendanceStatusChoices",
+    "LeaveStatusChoices",
+    "LeaveTypeChoices",
     "BloodGroupType",
     "DocumentType",
     "EmploymentTypeChoices",

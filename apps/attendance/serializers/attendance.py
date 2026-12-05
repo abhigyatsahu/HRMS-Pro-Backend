@@ -1,0 +1,200 @@
+from django.utils import timezone
+from rest_framework import serializers
+
+from apps.attendance.models import Attendance
+from apps.employees.models import Employee
+
+
+class EmployeeNestedSerializer(serializers.ModelSerializer):
+    full_name = serializers.ReadOnlyField()
+
+    class Meta:
+        model = Employee
+        fields = [
+            "uuid",
+            "employee_code",
+            "full_name",
+            "work_email",
+        ]
+
+
+class AttendanceSerializer(serializers.ModelSerializer):
+    employee = EmployeeNestedSerializer(read_only=True)
+
+    class Meta:
+        model = Attendance
+        fields = [
+            "uuid",
+            "employee",
+            "attendance_date",
+            "check_in",
+            "check_out",
+            "status",
+            "work_duration",
+            "is_late",
+            "is_early_checkout",
+            "remarks",
+            "is_deleted",
+            "deleted_at",
+            "created_at",
+            "updated_at",
+        ]
+        read_only_fields = [
+            "uuid",
+            "employee",
+            "work_duration",
+            "is_deleted",
+            "deleted_at",
+            "created_at",
+            "updated_at",
+        ]
+
+
+class AttendanceCreateSerializer(serializers.ModelSerializer):
+    employee = serializers.UUIDField()
+
+    class Meta:
+        model = Attendance
+        fields = [
+            "employee",
+            "attendance_date",
+            "check_in",
+            "check_out",
+            "status",
+            "is_late",
+            "is_early_checkout",
+            "remarks",
+        ]
+
+    def validate_employee(self, value):
+        try:
+            return Employee.objects.get(uuid=value)
+        except Employee.DoesNotExist:
+            raise serializers.ValidationError(
+                "Employee does not exist."
+            )
+
+    def validate_attendance_date(self, value):
+        if value > timezone.localdate():
+            raise serializers.ValidationError(
+                "Attendance date cannot be in the future."
+            )
+
+        return value
+
+    def validate(self, attrs):
+        employee = attrs["employee"]
+        attendance_date = attrs["attendance_date"]
+
+        if Attendance.objects.filter(
+            employee=employee,
+            attendance_date=attendance_date,
+        ).exists():
+            raise serializers.ValidationError(
+                {
+                    "attendance_date": (
+                        "Attendance already exists for this employee "
+                        "on this date."
+                    )
+                }
+            )
+
+        check_in = attrs.get("check_in")
+        check_out = attrs.get("check_out")
+
+        if check_in and check_out and check_out < check_in:
+            raise serializers.ValidationError(
+                {
+                    "check_out": (
+                        "Check-out time cannot be earlier than "
+                        "check-in time."
+                    )
+                }
+            )
+
+        return attrs
+
+
+class AttendanceUpdateSerializer(serializers.ModelSerializer):
+    employee = serializers.UUIDField(required=False)
+
+    class Meta:
+        model = Attendance
+        fields = [
+            "employee",
+            "attendance_date",
+            "check_in",
+            "check_out",
+            "status",
+            "is_late",
+            "is_early_checkout",
+            "remarks",
+        ]
+
+    def validate_employee(self, value):
+        try:
+            return Employee.objects.get(uuid=value)
+        except Employee.DoesNotExist:
+            raise serializers.ValidationError(
+                "Employee does not exist."
+            )
+
+    def validate_attendance_date(self, value):
+        if value > timezone.localdate():
+            raise serializers.ValidationError(
+                "Attendance date cannot be in the future."
+            )
+
+        return value
+
+    def validate(self, attrs):
+        instance = self.instance
+
+        employee = attrs.get(
+            "employee",
+            instance.employee,
+        )
+
+        attendance_date = attrs.get(
+            "attendance_date",
+            instance.attendance_date,
+        )
+
+        duplicate_query = Attendance.objects.filter(
+            employee=employee,
+            attendance_date=attendance_date,
+        ).exclude(
+            pk=instance.pk,
+        )
+
+        if duplicate_query.exists():
+            raise serializers.ValidationError(
+                {
+                    "attendance_date": (
+                        "Attendance already exists for this employee "
+                        "on this date."
+                    )
+                }
+            )
+
+        check_in = attrs.get(
+            "check_in",
+            instance.check_in,
+        )
+
+        check_out = attrs.get(
+            "check_out",
+            instance.check_out,
+        )
+
+        if check_in and check_out and check_out < check_in:
+            raise serializers.ValidationError(
+                {
+                    "check_out": (
+                        "Check-out time cannot be earlier than "
+                        "check-in time."
+                    )
+                }
+            )
+
+        return attrs

@@ -1,7 +1,7 @@
 # apps/accounts/models.py
 
 import uuid
-
+from apps.organization.models import Organization
 from django.contrib.auth.models import AbstractUser
 from django.db import models
 
@@ -45,6 +45,14 @@ class User(AbstractUser):
         choices=Role.choices,
         default=Role.EMPLOYEE,
         db_index=True,
+    )
+
+    organization = models.ForeignKey(
+        Organization,
+        on_delete=models.PROTECT,
+        related_name="users",
+        null=True,
+        blank=True,
     )
 
     def __str__(self):
