@@ -5,8 +5,15 @@ from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
-
-from apps.attendance.models import Attendance
+from apps.attendance.permissions import (
+    get_attendance_queryset,
+    can_manage_employee,
+    can_perform_self_attendance,
+)
+from apps.attendance.models import (
+    Attendance,
+    OrganizationAttendanceConfig,
+)
 from apps.attendance.serializers import (
     AttendanceCreateSerializer,
     AttendanceSerializer,
@@ -16,28 +23,67 @@ from django.utils import timezone
 from apps.attendance.services import AttendanceService
 from apps.common.utils.response import error_payload, success_payload
 from apps.core.pagination.pagination import StandardPagination
+from django.core.exceptions import ValidationError as DjangoValidationError
+import uuid
 
+from datetime import date
+from zoneinfo import ZoneInfo
+
+from django.db.models import Q
+
+def parse_date_param(value, field_name):
+    """
+    Parse an ISO date string (YYYY-MM-DD).
+    Returns a date object or raises ValueError.
+    """
+    try:
+        return date.fromisoformat(value)
+    except (ValueError, TypeError):
+        raise ValueError(
+            f"Invalid {field_name}. Use YYYY-MM-DD format."
+        )
+
+
+def get_employee_local_date(employee):
+    """
+    Get today's date using the employee organization's
+    configured timezone.
+
+    Falls back to Django's current timezone when no active
+    attendance configuration exists.
+    """
+    config = OrganizationAttendanceConfig.objects.filter(
+        organization=employee.organization,
+        is_active=True,
+    ).first()
+
+    if config:
+        return timezone.localdate(
+            timezone=ZoneInfo(config.timezone)
+        )
+
+    return timezone.localdate()
+
+
+def get_employee_by_uuid(employee_uuid):
+    """
+    Validate employee UUID before querying the database.
+    """
+    try:
+        parsed_uuid = uuid.UUID(str(employee_uuid))
+    except (ValueError, TypeError, AttributeError):
+        raise ValueError("Invalid employee UUID.")
+
+    try:
+        return Employee.objects.get(uuid=parsed_uuid)
+    except Employee.DoesNotExist:
+        return None
 
 class AttendanceListCreateView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        queryset = Attendance.objects.select_related(
-            "employee",
-        ).all()
-
-        if request.user.role != "SUPER_ADMIN":
-            if not request.user.organization:
-                return Response(
-                    error_payload(
-                        message="User is not associated with an organization."
-                    ),
-                    status=status.HTTP_403_FORBIDDEN,
-                )
-
-            queryset = queryset.for_organization(
-                request.user.organization
-            )
+        queryset = get_attendance_queryset(request.user)
 
         employee_uuid = request.query_params.get("employee")
         attendance_date = request.query_params.get("date")
@@ -51,19 +97,56 @@ class AttendanceListCreateView(APIView):
                 employee__uuid=employee_uuid
             )
 
-        if attendance_date:
-            queryset = queryset.filter(
-                attendance_date=attendance_date
-            )
+        try:
+            if attendance_date:
+                attendance_date = parse_date_param(
+                    attendance_date,
+                    "date",
+                )
 
-        if start_date:
-            queryset = queryset.filter(
-                attendance_date__gte=start_date
-            )
+                queryset = queryset.filter(
+                    attendance_date=attendance_date
+                )
 
-        if end_date:
-            queryset = queryset.filter(
-                attendance_date__lte=end_date
+            if start_date:
+                start_date = parse_date_param(
+                    start_date,
+                    "start_date",
+                )
+
+            if end_date:
+                end_date = parse_date_param(
+                    end_date,
+                    "end_date",
+                )
+
+            if start_date and end_date and start_date > end_date:
+                return Response(
+                    error_payload(
+                        message="Start date cannot be after end date.",
+                        errors={
+                            "start_date": [
+                                "Start date must be before or equal to end date."
+                            ]
+                        },
+                    ),
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            if start_date:
+                queryset = queryset.filter(
+                    attendance_date__gte=start_date
+                )
+
+            if end_date:
+                queryset = queryset.filter(
+                    attendance_date__lte=end_date
+                )
+
+        except ValueError as exc:
+            return Response(
+                error_payload(message=str(exc)),
+                status=status.HTTP_400_BAD_REQUEST,
             )
 
         if attendance_status:
@@ -73,13 +156,10 @@ class AttendanceListCreateView(APIView):
 
         if search:
             queryset = queryset.filter(
-                employee__employee_code__icontains=search
-            ) | queryset.filter(
-                employee__first_name__icontains=search
-            ) | queryset.filter(
-                employee__last_name__icontains=search
-            ) | queryset.filter(
-                employee__work_email__icontains=search
+                Q(employee__employee_code__icontains=search)
+                | Q(employee__first_name__icontains=search)
+                | Q(employee__last_name__icontains=search)
+                | Q(employee__work_email__icontains=search)
             )
 
         queryset = queryset.order_by(
@@ -121,22 +201,13 @@ class AttendanceListCreateView(APIView):
         employee = serializer.validated_data["employee"]
 
         # Validate organization access before creating attendance
-        if request.user.role != "SUPER_ADMIN":
-            if not request.user.organization_id:
-                return Response(
-                    error_payload(
-                        message="User is not associated with an organization."
-                    ),
-                    status=status.HTTP_403_FORBIDDEN,
-                )
-
-            if employee.organization_id != request.user.organization_id:
-                return Response(
-                    error_payload(
-                        message="You do not have access to this employee."
-                    ),
-                    status=status.HTTP_403_FORBIDDEN,
-                )
+        if not can_manage_employee(request.user, employee):
+            return Response(
+                error_payload(
+                    message="You do not have permission to create attendance for this employee."
+                ),
+                status=status.HTTP_403_FORBIDDEN,
+            )
 
         try:
             attendance = AttendanceService.create_attendance(
@@ -171,17 +242,7 @@ class AttendanceDetailView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get_object(self, uuid, user):
-        queryset = Attendance.objects.select_related(
-            "employee",
-        )
-
-        if user.role != "SUPER_ADMIN":
-            if not user.organization:
-                return None
-
-            queryset = queryset.for_organization(
-                user.organization
-            )
+        queryset = get_attendance_queryset(user)
 
         try:
             return queryset.get(uuid=uuid)
@@ -224,6 +285,17 @@ class AttendanceDetailView(APIView):
                     message="Attendance not found."
                 ),
                 status=status.HTTP_404_NOT_FOUND,
+            )
+
+        if not can_manage_employee(
+                request.user,
+                attendance.employee,
+        ):
+            return Response(
+                error_payload(
+                    message="You do not have permission to update this attendance."
+                ),
+                status=status.HTTP_403_FORBIDDEN,
             )
 
         serializer = AttendanceUpdateSerializer(
@@ -281,6 +353,17 @@ class AttendanceDetailView(APIView):
                     message="Attendance not found."
                 ),
                 status=status.HTTP_404_NOT_FOUND,
+            )
+
+        if not can_manage_employee(
+                request.user,
+                attendance.employee,
+        ):
+            return Response(
+                error_payload(
+                    message="You do not have permission to update this attendance."
+                ),
+                status=status.HTTP_403_FORBIDDEN,
             )
 
         serializer = AttendanceUpdateSerializer(
@@ -341,6 +424,17 @@ class AttendanceDetailView(APIView):
                 status=status.HTTP_404_NOT_FOUND,
             )
 
+        if not can_manage_employee(
+                request.user,
+                attendance.employee,
+        ):
+            return Response(
+                error_payload(
+                    message="You do not have permission to delete this attendance."
+                ),
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
         AttendanceService.delete_attendance(
             attendance=attendance
         )
@@ -358,25 +452,10 @@ class AttendanceRestoreView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request, uuid):
-        queryset = Attendance.all_objects.select_related(
-            "employee",
+        queryset = get_attendance_queryset(
+            request.user,
+            include_deleted=True,
         )
-
-        if request.user.role != "SUPER_ADMIN":
-            if not request.user.organization:
-                return Response(
-                    error_payload(
-                        message=(
-                            "User is not associated with an "
-                            "organization."
-                        )
-                    ),
-                    status=status.HTTP_403_FORBIDDEN,
-                )
-
-            queryset = queryset.filter(
-                employee__organization=request.user.organization
-            )
 
         try:
             attendance = queryset.get(uuid=uuid)
@@ -387,6 +466,18 @@ class AttendanceRestoreView(APIView):
                     message="Attendance not found."
                 ),
                 status=status.HTTP_404_NOT_FOUND,
+            )
+
+        # Check whether the user can restore this employee's attendance.
+        if not can_manage_employee(
+            request.user,
+            attendance.employee,
+        ):
+            return Response(
+                error_payload(
+                    message="You do not have permission to restore this attendance."
+                ),
+                status=status.HTTP_403_FORBIDDEN,
             )
 
         if not attendance.is_deleted:
@@ -413,9 +504,7 @@ class AttendanceRestoreView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        serializer = AttendanceSerializer(
-            attendance
-        )
+        serializer = AttendanceSerializer(attendance)
 
         return Response(
             success_payload(
@@ -446,30 +535,36 @@ class AttendanceCheckInView(APIView):
             )
 
         try:
-            employee = Employee.objects.get(uuid=employee_uuid)
-        except Employee.DoesNotExist:
+            employee = get_employee_by_uuid(employee_uuid)
+
+        except ValueError as exc:
+            return Response(
+                error_payload(
+                    message=str(exc),
+                    errors={
+                        "employee": [str(exc)]
+                    },
+                ),
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if employee is None:
             return Response(
                 error_payload(message="Employee not found."),
                 status=status.HTTP_404_NOT_FOUND,
             )
 
         # Organization validation
-        if request.user.role != "SUPER_ADMIN":
-            if not request.user.organization_id:
-                return Response(
-                    error_payload(
-                        message="User is not associated with an organization."
-                    ),
-                    status=status.HTTP_403_FORBIDDEN,
-                )
-
-            if employee.organization_id != request.user.organization_id:
-                return Response(
-                    error_payload(
-                        message="You do not have access to this employee."
-                    ),
-                    status=status.HTTP_403_FORBIDDEN,
-                )
+        if not can_perform_self_attendance(
+                request.user,
+                employee,
+        ):
+            return Response(
+                error_payload(
+                    message="You do not have permission to check in this employee."
+                ),
+                status=status.HTTP_403_FORBIDDEN,
+            )
 
         # Date validation
         if attendance_date:
@@ -488,7 +583,7 @@ class AttendanceCheckInView(APIView):
                     status=status.HTTP_400_BAD_REQUEST,
                 )
 
-            if attendance_date > timezone.localdate():
+            if attendance_date > get_employee_local_date(employee):
                 return Response(
                     error_payload(
                         message="Attendance date cannot be in the future.",
@@ -506,9 +601,15 @@ class AttendanceCheckInView(APIView):
                 employee=employee,
                 attendance_date=attendance_date,
             )
-        except ValueError as exc:
+        except (ValueError, DjangoValidationError) as exc:
+            message = (
+                "; ".join(exc.messages)
+                if isinstance(exc, DjangoValidationError)
+                else str(exc)
+            )
+
             return Response(
-                error_payload(message=str(exc)),
+                error_payload(message=message),
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
@@ -556,22 +657,16 @@ class AttendanceCheckOutView(APIView):
                 status=status.HTTP_404_NOT_FOUND,
             )
 
-        if request.user.role != "SUPER_ADMIN":
-            if not request.user.organization_id:
-                return Response(
-                    error_payload(
-                        message="User is not associated with an organization."
-                    ),
-                    status=status.HTTP_403_FORBIDDEN,
-                )
-
-            if employee.organization_id != request.user.organization_id:
-                return Response(
-                    error_payload(
-                        message="You do not have access to this employee."
-                    ),
-                    status=status.HTTP_403_FORBIDDEN,
-                )
+        if not can_perform_self_attendance(
+                request.user,
+                employee,
+        ):
+            return Response(
+                error_payload(
+                    message="You do not have permission to check out this employee."
+                ),
+                status=status.HTTP_403_FORBIDDEN,
+            )
 
         if attendance_date:
             try:
@@ -608,12 +703,25 @@ class AttendanceCheckOutView(APIView):
                 attendance_date=attendance_date,
             )
 
-        except ValueError as exc:
+
+        except (ValueError, DjangoValidationError) as exc:
+
+            message = (
+
+                "; ".join(exc.messages)
+
+                if isinstance(exc, DjangoValidationError)
+
+                else str(exc)
+
+            )
+
             return Response(
-                error_payload(
-                    message=str(exc)
-                ),
+
+                error_payload(message=message),
+
                 status=status.HTTP_400_BAD_REQUEST,
+
             )
 
         serializer = AttendanceSerializer(attendance)

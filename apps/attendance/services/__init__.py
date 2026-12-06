@@ -1,3 +1,8 @@
 from .attendance import AttendanceService
-
-__all__ = ["AttendanceService"]
+from .shift_resolution import ShiftResolutionService
+from .attendance_schedule import AttendanceScheduleService
+__all__ = [
+    "AttendanceService",
+    "ShiftResolutionService",
+    "AttendanceScheduleService",
+]

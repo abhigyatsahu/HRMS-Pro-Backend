@@ -1,9 +1,8 @@
 from django.utils import timezone
 from rest_framework import serializers
 
-from apps.attendance.models import Attendance
 from apps.employees.models import Employee
-
+from apps.attendance.models import Attendance, Shift
 
 class EmployeeNestedSerializer(serializers.ModelSerializer):
     full_name = serializers.ReadOnlyField()
@@ -17,16 +16,30 @@ class EmployeeNestedSerializer(serializers.ModelSerializer):
             "work_email",
         ]
 
+class ShiftNestedSerializer(serializers.ModelSerializer):
+
+    class Meta:
+        model = Shift
+        fields = [
+            "uuid",
+            "name",
+            "code",
+            "start_time",
+            "end_time",
+        ]
 
 class AttendanceSerializer(serializers.ModelSerializer):
     employee = EmployeeNestedSerializer(read_only=True)
-
+    shift = ShiftNestedSerializer(read_only=True)
     class Meta:
         model = Attendance
         fields = [
             "uuid",
             "employee",
             "attendance_date",
+            "shift",
+            "scheduled_start",
+            "scheduled_end",
             "check_in",
             "check_out",
             "status",
@@ -43,6 +56,9 @@ class AttendanceSerializer(serializers.ModelSerializer):
             "uuid",
             "employee",
             "work_duration",
+            "shift",
+            "scheduled_start",
+            "scheduled_end",
             "is_deleted",
             "deleted_at",
             "created_at",
