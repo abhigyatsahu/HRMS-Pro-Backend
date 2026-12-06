@@ -3,7 +3,10 @@ from datetime import date
 from django.contrib.auth import get_user_model
 from django.test import TestCase
 from rest_framework.test import APIClient
-
+from apps.attendance.tests.factories import (
+    create_shift,
+    create_attendance_config,
+)
 from apps.attendance.models import Attendance
 
 from .factories import (
@@ -32,6 +35,24 @@ class AttendanceAPITests(TestCase):
             email="attendance_admin@test.com",
             password="TestPassword123!",
             organization=cls.organization,
+            role="ADMIN",
+        )
+        cls.shift = create_shift(
+            cls.organization,
+        )
+
+        cls.attendance_config = create_attendance_config(
+            organization=cls.organization,
+            default_shift=cls.shift,
+            working_days=[
+                "MON",
+                "TUE",
+                "WED",
+                "THU",
+                "FRI",
+                "SAT",
+                "SUN",
+            ],
         )
 
         cls.employee = create_employee(

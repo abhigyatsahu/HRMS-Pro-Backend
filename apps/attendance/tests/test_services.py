@@ -15,8 +15,14 @@ from .factories import (
     create_employee,
     create_organization,
 )
-
-
+from django.contrib.auth import get_user_model
+from django.db import transaction
+from apps.attendance.tests.factories import (
+    create_shift,
+    create_attendance_config,
+)
+from apps.notifications.models import Notification
+User = get_user_model()
 class AttendanceServiceTests(TestCase):
 
     @classmethod
@@ -25,13 +31,44 @@ class AttendanceServiceTests(TestCase):
         cls.branch = create_branch(cls.organization)
         cls.department = create_department(cls.organization)
         cls.designation = create_designation(cls.organization)
+        cls.shift = create_shift(
+            cls.organization,
+        )
 
+        cls.attendance_config = create_attendance_config(
+            organization=cls.organization,
+            default_shift=cls.shift,
+            working_days=[
+                "MON",
+                "TUE",
+                "WED",
+                "THU",
+                "FRI",
+                "SAT",
+                "SUN",
+            ],
+        )
         cls.employee = create_employee(
             cls.organization,
             cls.branch,
             cls.department,
             cls.designation,
         )
+
+    def link_employee_user(self):
+        user = User.objects.create_user(
+            username="attendance_employee",
+            email="attendance.employee@test.com",
+            password="TestPassword123!",
+            role="EMPLOYEE",
+            organization=self.organization,
+            is_email_verified=True,
+        )
+
+        self.employee.user = user
+        self.employee.save(update_fields=["user"])
+
+        return user
 
     def test_create_attendance(self):
         attendance = AttendanceService.create_attendance(
@@ -315,3 +352,139 @@ class AttendanceServiceTests(TestCase):
                 employee=self.employee,
                 attendance_date=date(2026, 3, 9),
             )
+
+    def test_create_attendance_notifies_employee(self):
+        user = self.link_employee_user()
+
+        with self.captureOnCommitCallbacks(execute=True):
+            attendance = AttendanceService.create_attendance(
+                validated_data={
+                    "employee": self.employee,
+                    "attendance_date": date(2026, 3, 10),
+                    "status": "PRESENT",
+                }
+            )
+
+        notification = Notification.objects.get(
+            recipient=user,
+            title="Attendance Recorded",
+        )
+
+        self.assertEqual(
+            notification.notification_type,
+            Notification.NotificationType.ATTENDANCE,
+        )
+        self.assertIn(
+            str(attendance.attendance_date),
+            notification.message,
+        )
+
+    def test_update_attendance_notifies_employee(self):
+        user = self.link_employee_user()
+
+        attendance = create_attendance(
+            self.employee,
+            date(2026, 3, 11),
+        )
+
+        with self.captureOnCommitCallbacks(execute=True):
+            AttendanceService.update_attendance(
+                attendance=attendance,
+                validated_data={
+                    "status": "HALF_DAY",
+                    "remarks": "Left early.",
+                },
+            )
+
+        notification = Notification.objects.get(
+            recipient=user,
+            title="Attendance Updated",
+        )
+
+        self.assertIn("HALF_DAY", notification.message)
+
+    def test_check_in_notifies_employee(self):
+        user = self.link_employee_user()
+
+        with self.captureOnCommitCallbacks(execute=True):
+            attendance = AttendanceService.check_in(
+                employee=self.employee,
+                attendance_date=date(2026, 3, 12),
+            )
+
+        notification = Notification.objects.get(
+            recipient=user,
+            title="Attendance Check-in Successful",
+        )
+
+        self.assertIn(
+            str(attendance.attendance_date),
+            notification.message,
+        )
+
+    def test_check_out_notifies_employee(self):
+        user = self.link_employee_user()
+
+        check_in_time = timezone.now() - timedelta(hours=8)
+
+        create_attendance(
+            self.employee,
+            date(2026, 3, 13),
+            check_in=check_in_time,
+        )
+
+        with self.captureOnCommitCallbacks(execute=True):
+            attendance = AttendanceService.check_out(
+                employee=self.employee,
+                attendance_date=date(2026, 3, 13),
+            )
+
+        notification = Notification.objects.get(
+            recipient=user,
+            title="Attendance Check-out Successful",
+        )
+
+        self.assertIn(
+            str(attendance.attendance_date),
+            notification.message,
+        )
+
+    def test_attendance_without_linked_user_does_not_notify(self):
+        with self.captureOnCommitCallbacks(execute=True):
+            AttendanceService.check_in(
+                employee=self.employee,
+                attendance_date=date(2026, 3, 14),
+            )
+
+        self.assertFalse(
+            Notification.objects.filter(
+                notification_type=(
+                    Notification.NotificationType.ATTENDANCE
+                ),
+            ).exists()
+        )
+
+    def test_rolled_back_attendance_does_not_create_notification(self):
+        user = self.link_employee_user()
+
+        with self.captureOnCommitCallbacks(execute=True):
+            with self.assertRaises(RuntimeError):
+                with transaction.atomic():
+                    AttendanceService.create_attendance(
+                        validated_data={
+                            "employee": self.employee,
+                            "attendance_date": date(2026, 3, 15),
+                            "status": "PRESENT",
+                        }
+                    )
+
+                    raise RuntimeError(
+                        "Simulated transaction rollback"
+                    )
+
+        self.assertFalse(
+            Notification.objects.filter(
+                recipient=user,
+                title="Attendance Recorded",
+            ).exists()
+        )

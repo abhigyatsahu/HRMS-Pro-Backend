@@ -26,6 +26,24 @@ class Attendance(SoftDeleteModel):
         db_index=True,
     )
 
+    shift = models.ForeignKey(
+        "attendance.Shift",
+        on_delete=models.PROTECT,
+        related_name="attendance_records",
+        null=True,
+        blank=True,
+    )
+
+    scheduled_start = models.DateTimeField(
+        null=True,
+        blank=True,
+    )
+
+    scheduled_end = models.DateTimeField(
+        null=True,
+        blank=True,
+    )
+
     check_in = models.DateTimeField(
         null=True,
         blank=True,
