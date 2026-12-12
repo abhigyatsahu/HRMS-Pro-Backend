@@ -157,7 +157,6 @@ class OrganizationUpdateSerializer(
             "country",
             "postal_code",
             "logo",
-            "is_active",
         )
 
     def validate_name(self, value):

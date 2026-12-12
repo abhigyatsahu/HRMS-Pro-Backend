@@ -5,6 +5,7 @@ from apps.departments.api.views import (
     DepartmentDeactivateView,
     DepartmentDetailView,
     DepartmentListCreateView,
+    DepartmentRestoreView,
 )
 
 
@@ -28,5 +29,10 @@ urlpatterns = [
         "<uuid:uuid>/deactivate/",
         DepartmentDeactivateView.as_view(),
         name="department-deactivate",
+    ),
+    path(
+        "<uuid:uuid>/restore/",
+        DepartmentRestoreView.as_view(),
+        name="department-restore",
     ),
 ]

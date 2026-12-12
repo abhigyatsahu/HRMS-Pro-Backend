@@ -6,6 +6,16 @@ from apps.attendance.api.views import (
     AttendanceDetailView,
     AttendanceListCreateView,
     AttendanceRestoreView,
+    DesignationShiftAssignmentDetailView,
+    DesignationShiftAssignmentListCreateView,
+    EmployeeShiftAssignmentDetailView,
+    EmployeeShiftAssignmentListCreateView,
+    OrganizationAttendanceConfigDetailView,
+    OrganizationAttendanceConfigListCreateView,
+    OrganizationHolidayDetailView,
+    OrganizationHolidayListCreateView,
+    ShiftDetailView,
+    ShiftListCreateView,
 )
 
 urlpatterns = [
@@ -13,6 +23,56 @@ urlpatterns = [
         "",
         AttendanceListCreateView.as_view(),
         name="attendance-list-create",
+    ),
+    path(
+        "shifts/",
+        ShiftListCreateView.as_view(),
+        name="shift-list-create",
+    ),
+    path(
+        "shifts/<uuid:uuid>/",
+        ShiftDetailView.as_view(),
+        name="shift-detail",
+    ),
+    path(
+        "config/",
+        OrganizationAttendanceConfigListCreateView.as_view(),
+        name="attendance-config-list-create",
+    ),
+    path(
+        "config/<uuid:uuid>/",
+        OrganizationAttendanceConfigDetailView.as_view(),
+        name="attendance-config-detail",
+    ),
+    path(
+        "holidays/",
+        OrganizationHolidayListCreateView.as_view(),
+        name="attendance-holiday-list-create",
+    ),
+    path(
+        "holidays/<uuid:uuid>/",
+        OrganizationHolidayDetailView.as_view(),
+        name="attendance-holiday-detail",
+    ),
+    path(
+        "designation-shifts/",
+        DesignationShiftAssignmentListCreateView.as_view(),
+        name="designation-shift-list-create",
+    ),
+    path(
+        "designation-shifts/<uuid:uuid>/",
+        DesignationShiftAssignmentDetailView.as_view(),
+        name="designation-shift-detail",
+    ),
+    path(
+        "employee-shifts/",
+        EmployeeShiftAssignmentListCreateView.as_view(),
+        name="employee-shift-list-create",
+    ),
+    path(
+        "employee-shifts/<uuid:uuid>/",
+        EmployeeShiftAssignmentDetailView.as_view(),
+        name="employee-shift-detail",
     ),
     path(
         "<uuid:uuid>/",

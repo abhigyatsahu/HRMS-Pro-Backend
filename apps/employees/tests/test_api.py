@@ -41,6 +41,7 @@ class EmployeeAPITestCase(APITestCase):
             username="employee_api_admin",
             password="TestPassword123!",
             role="ADMIN",
+            organization=self.organization,
         )
 
         self.client.force_authenticate(
@@ -547,3 +548,96 @@ class EmployeeAPITestCase(APITestCase):
             items[0]["employee_code"],
             "ACTIVE001",
         )
+
+    def test_cross_organization_isolation(self):
+        other_org = create_organization(code="OTH-ORG", name="Other Org")
+        other_branch = create_branch(organization=other_org, code="OBR", name="Other Branch")
+        other_dept = create_department(organization=other_org, code="ODP", name="Other Dept")
+        other_desig = create_designation(organization=other_org, code="ODS", name="Other Desig")
+        other_emp = create_employee(
+            organization=other_org,
+            branch=other_branch,
+            department=other_dept,
+            designation=other_desig,
+            employee_code="OTH001",
+        )
+        own_emp = self.create_employee("OWN001")
+
+        list_response = self.client.get(self.list_url)
+        uuids = [item["uuid"] for item in list_response.data["data"]["items"]]
+        self.assertIn(str(own_emp.uuid), uuids)
+        self.assertNotIn(str(other_emp.uuid), uuids)
+
+        detail_response = self.client.get(f"{self.list_url}{other_emp.uuid}/")
+        self.assertEqual(detail_response.status_code, status.HTTP_404_NOT_FOUND)
+
+        cross_create = self.client.post(
+            self.list_url,
+            self.get_create_payload(
+                employee_code="XEMP001",
+                organization=str(other_org.uuid),
+                branch=str(other_branch.uuid),
+                department=str(other_dept.uuid),
+                designation=str(other_desig.uuid),
+            ),
+            format="json",
+        )
+        self.assertEqual(cross_create.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_employee_and_manager_rbac_scoping(self):
+        manager_user = User.objects.create_user(
+            username="emp_manager",
+            email="emp_manager@example.com",
+            password="TestPassword123!",
+            role="MANAGER",
+            organization=self.organization,
+        )
+        direct_report_user = User.objects.create_user(
+            username="emp_sub",
+            email="emp_sub@example.com",
+            password="TestPassword123!",
+            role="EMPLOYEE",
+            organization=self.organization,
+        )
+        manager_emp = self.create_employee("MGR001", user=manager_user)
+        sub_emp = self.create_employee(
+            "SUB001",
+            user=direct_report_user,
+            reporting_manager=manager_emp,
+        )
+        other_emp = self.create_employee("UNREL001")
+
+        self.client.force_authenticate(user=manager_user)
+        mgr_list = self.client.get(self.list_url)
+        self.assertEqual(mgr_list.status_code, status.HTTP_200_OK)
+        mgr_uuids = {item["uuid"] for item in mgr_list.data["data"]["items"]}
+        self.assertIn(str(manager_emp.uuid), mgr_uuids)
+        self.assertIn(str(sub_emp.uuid), mgr_uuids)
+        self.assertNotIn(str(other_emp.uuid), mgr_uuids)
+
+        self.assertEqual(
+            self.client.post(self.list_url, self.get_create_payload(), format="json").status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+
+        self.client.force_authenticate(user=direct_report_user)
+        emp_list = self.client.get(self.list_url)
+        self.assertEqual(emp_list.status_code, status.HTTP_200_OK)
+        emp_uuids = [item["uuid"] for item in emp_list.data["data"]["items"]]
+        self.assertEqual(emp_uuids, [str(sub_emp.uuid)])
+
+    def test_clear_reporting_manager_and_invalid_filter_uuid(self):
+        manager = self.create_employee("MGR999")
+        emp = self.create_employee("EMP999", reporting_manager=manager)
+
+        patch_resp = self.client.patch(
+            f"{self.list_url}{emp.uuid}/",
+            {"reporting_manager": None},
+            format="json",
+        )
+        self.assertEqual(patch_resp.status_code, status.HTTP_200_OK)
+        emp.refresh_from_db()
+        self.assertIsNone(emp.reporting_manager)
+
+        bad_filter = self.client.get(f"{self.list_url}?department=not-a-uuid")
+        self.assertEqual(bad_filter.status_code, status.HTTP_400_BAD_REQUEST)

@@ -5,7 +5,11 @@ from apps.common.permissions import (
     OrganizationManagePermission,
     OrganizationReadPermission,
 )
-from apps.common.utils import success_payload
+from apps.common.utils import (
+    enforce_organization_write_scope,
+    scope_queryset_to_organization,
+    success_payload,
+)
 from apps.organization.models import Branch
 from apps.organization.serializers import (
     BranchCreateSerializer,
@@ -50,6 +54,13 @@ class BranchListCreateView(
     ordering = (
         "name",
     )
+
+    def get_queryset(self):
+        return scope_queryset_to_organization(
+            Branch.objects.select_related("organization").all(),
+            self.request.user,
+            lookup="organization_id",
+        )
 
     def get_permissions(self):
         if self.request.method == "GET":
@@ -124,6 +135,11 @@ class BranchListCreateView(
             raise_exception=True
         )
 
+        enforce_organization_write_scope(
+            request.user,
+            serializer.validated_data.get("organization_uuid"),
+        )
+
         branch = BranchService.create(
             serializer.validated_data
         )
@@ -143,10 +159,10 @@ class BranchListCreateView(
         )
 
 class BranchDetailView(
-    generics.RetrieveUpdateAPIView
+    generics.RetrieveUpdateDestroyAPIView
 ):
     """
-    Retrieve and update a branch.
+    Retrieve, update and soft-delete a branch.
     """
 
     queryset = (
@@ -156,6 +172,13 @@ class BranchDetailView(
     )
 
     lookup_field = "uuid"
+
+    def get_queryset(self):
+        return scope_queryset_to_organization(
+            Branch.objects.select_related("organization").all(),
+            self.request.user,
+            lookup="organization_id",
+        )
 
     def get_permissions(self):
         return [
@@ -235,6 +258,17 @@ class BranchDetailView(
                     "Branch updated successfully."
                 ),
                 data=response_serializer.data,
+            ),
+            status=status.HTTP_200_OK,
+        )
+
+    def destroy(self, request, *args, **kwargs):
+        branch = self.get_object()
+        BranchService.delete(branch)
+        return Response(
+            success_payload(
+                message="Branch deleted successfully.",
+                data=None,
             ),
             status=status.HTTP_200_OK,
         )

@@ -13,7 +13,10 @@ from apps.common.permissions import (
     DesignationDeletePermission,
     DesignationStatusPermission,
 )
-from apps.common.utils import success_payload
+from apps.common.utils import (
+    scope_queryset_to_organization,
+    success_payload,
+)
 
 from apps.designations.models import Designation
 from apps.designations.serializers import (
@@ -61,10 +64,13 @@ class DesignationActivateView(APIView):
         request,
         uuid,
     ):
+        queryset = scope_queryset_to_organization(
+            Designation.objects.select_related("organization"),
+            request.user,
+            lookup="organization_id",
+        )
         designation = get_object_or_404(
-            Designation.objects.select_related(
-                "organization"
-            ),
+            queryset,
             uuid=uuid,
         )
 
@@ -124,10 +130,13 @@ class DesignationDeactivateView(APIView):
         request,
         uuid,
     ):
+        queryset = scope_queryset_to_organization(
+            Designation.objects.select_related("organization"),
+            request.user,
+            lookup="organization_id",
+        )
         designation = get_object_or_404(
-            Designation.objects.select_related(
-                "organization"
-            ),
+            queryset,
             uuid=uuid,
         )
 
@@ -186,10 +195,13 @@ class DesignationDeleteView(APIView):
         request,
         uuid,
     ):
+        queryset = scope_queryset_to_organization(
+            Designation.objects.select_related("organization"),
+            request.user,
+            lookup="organization_id",
+        )
         designation = get_object_or_404(
-            Designation.objects.select_related(
-                "organization"
-            ),
+            queryset,
             uuid=uuid,
         )
 
@@ -244,10 +256,13 @@ class DesignationRestoreView(APIView):
         request,
         uuid,
     ):
+        queryset = scope_queryset_to_organization(
+            Designation.all_objects.select_related("organization"),
+            request.user,
+            lookup="organization_id",
+        )
         designation = get_object_or_404(
-            Designation.all_objects.select_related(
-                "organization"
-            ),
+            queryset,
             uuid=uuid,
         )
 

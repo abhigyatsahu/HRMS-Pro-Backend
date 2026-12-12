@@ -38,7 +38,6 @@ class Employee(SoftDeleteModel):
 
     employee_code = models.CharField(
         max_length=50,
-        unique=True,
     )
 
     first_name = models.CharField(
@@ -204,6 +203,13 @@ class Employee(SoftDeleteModel):
         app_label = "employees"
         db_table = "employees"
         ordering = ["employee_code"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["organization", "employee_code"],
+                condition=models.Q(is_deleted=False),
+                name="unique_employee_code_per_org",
+            ),
+        ]
         indexes = [
             models.Index(
                 fields=["organization", "is_active"],
@@ -231,7 +237,7 @@ class Employee(SoftDeleteModel):
         return f"{self.employee_code} - {self.full_name}"
 
     @property
-    def full_name(self):
+    def full_name(self) -> str:
         return " ".join(
             part
             for part in [

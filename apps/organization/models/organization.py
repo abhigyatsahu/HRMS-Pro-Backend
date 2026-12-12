@@ -27,7 +27,6 @@ class Organization(SoftDeleteModel):
 
     code = models.CharField(
         max_length=50,
-        unique=True,
     )
 
     legal_name = models.CharField(
@@ -98,6 +97,13 @@ class Organization(SoftDeleteModel):
         app_label = "organization"
         db_table = "organizations"
         ordering = ["name"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["code"],
+                condition=models.Q(is_deleted=False),
+                name="unique_active_organization_code",
+            ),
+        ]
 
     def __str__(self):
         return self.name

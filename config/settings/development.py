@@ -1,7 +1,5 @@
 import logging
 
-from markdown_it.presets import default
-
 from .base import *
 from decouple import config, Csv
 
@@ -179,3 +177,5 @@ LOGGING = {
         },
     },
 }
+
+DEFAULT_FROM_EMAIL = "HRMS Notifications <noreply@example.com>"

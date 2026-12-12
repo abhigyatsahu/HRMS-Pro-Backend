@@ -1,7 +1,8 @@
 from datetime import date
 from apps.employees.models import Employee
 from django.db import IntegrityError
-from rest_framework import status
+from drf_spectacular.utils import OpenApiParameter, extend_schema, inline_serializer
+from rest_framework import serializers, status
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -82,6 +83,19 @@ def get_employee_by_uuid(employee_uuid):
 class AttendanceListCreateView(APIView):
     permission_classes = [IsAuthenticated]
 
+    @extend_schema(
+        operation_id="attendance_list",
+        parameters=[
+            OpenApiParameter(name="employee", type=str, required=False),
+            OpenApiParameter(name="date", type=str, required=False),
+            OpenApiParameter(name="start_date", type=str, required=False),
+            OpenApiParameter(name="end_date", type=str, required=False),
+            OpenApiParameter(name="status", type=str, required=False),
+            OpenApiParameter(name="search", type=str, required=False),
+        ],
+        responses={200: AttendanceSerializer(many=True)},
+        summary="List Attendance Records",
+    )
     def get(self, request):
         queryset = get_attendance_queryset(request.user)
 
@@ -93,8 +107,15 @@ class AttendanceListCreateView(APIView):
         search = request.query_params.get("search")
 
         if employee_uuid:
+            try:
+                parsed_employee_uuid = uuid.UUID(str(employee_uuid))
+            except (ValueError, TypeError, AttributeError):
+                return Response(
+                    error_payload(message="Invalid employee UUID."),
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
             queryset = queryset.filter(
-                employee__uuid=employee_uuid
+                employee__uuid=parsed_employee_uuid
             )
 
         try:
@@ -184,6 +205,11 @@ class AttendanceListCreateView(APIView):
             serializer.data
         )
 
+    @extend_schema(
+        request=AttendanceCreateSerializer,
+        responses={201: AttendanceSerializer},
+        summary="Create Attendance Record",
+    )
     def post(self, request):
         serializer = AttendanceCreateSerializer(
             data=request.data
@@ -249,6 +275,11 @@ class AttendanceDetailView(APIView):
         except Attendance.DoesNotExist:
             return None
 
+    @extend_schema(
+        operation_id="attendance_retrieve_by_uuid",
+        responses={200: AttendanceSerializer},
+        summary="Retrieve Attendance Record",
+    )
     def get(self, request, uuid):
         attendance = self.get_object(
             uuid,
@@ -273,6 +304,11 @@ class AttendanceDetailView(APIView):
             status=status.HTTP_200_OK,
         )
 
+    @extend_schema(
+        request=AttendanceUpdateSerializer,
+        responses={200: AttendanceSerializer},
+        summary="Update Attendance Record",
+    )
     def put(self, request, uuid):
         attendance = self.get_object(
             uuid,
@@ -312,6 +348,15 @@ class AttendanceDetailView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
+        target_employee = serializer.validated_data.get("employee", attendance.employee)
+        if not can_manage_employee(request.user, target_employee):
+            return Response(
+                error_payload(
+                    message="You do not have permission to assign attendance to this employee."
+                ),
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
         try:
             attendance = AttendanceService.update_attendance(
                 attendance=attendance,
@@ -341,6 +386,11 @@ class AttendanceDetailView(APIView):
             status=status.HTTP_200_OK,
         )
 
+    @extend_schema(
+        request=AttendanceUpdateSerializer,
+        responses={200: AttendanceSerializer},
+        summary="Partial Update Attendance Record",
+    )
     def patch(self, request, uuid):
         attendance = self.get_object(
             uuid,
@@ -381,6 +431,15 @@ class AttendanceDetailView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
+        target_employee = serializer.validated_data.get("employee", attendance.employee)
+        if not can_manage_employee(request.user, target_employee):
+            return Response(
+                error_payload(
+                    message="You do not have permission to assign attendance to this employee."
+                ),
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
         try:
             attendance = AttendanceService.update_attendance(
                 attendance=attendance,
@@ -410,6 +469,20 @@ class AttendanceDetailView(APIView):
             status=status.HTTP_200_OK,
         )
 
+    @extend_schema(
+        responses={
+            200: inline_serializer(
+                name="AttendanceDeleteResponse",
+                fields={
+                    "success": serializers.BooleanField(default=True),
+                    "message": serializers.CharField(
+                        default="Attendance deleted successfully."
+                    ),
+                },
+            )
+        },
+        summary="Delete Attendance Record",
+    )
     def delete(self, request, uuid):
         attendance = self.get_object(
             uuid,
@@ -451,6 +524,11 @@ class AttendanceDetailView(APIView):
 class AttendanceRestoreView(APIView):
     permission_classes = [IsAuthenticated]
 
+    @extend_schema(
+        request=None,
+        responses={200: AttendanceSerializer},
+        summary="Restore Attendance Record",
+    )
     def post(self, request, uuid):
         queryset = get_attendance_queryset(
             request.user,
@@ -519,6 +597,17 @@ class AttendanceRestoreView(APIView):
 class AttendanceCheckInView(APIView):
     permission_classes = [IsAuthenticated]
 
+    @extend_schema(
+        request=inline_serializer(
+            name="AttendanceCheckInRequest",
+            fields={
+                "employee": serializers.UUIDField(),
+                "attendance_date": serializers.DateField(required=False),
+            },
+        ),
+        responses={200: AttendanceSerializer},
+        summary="Employee Check-In",
+    )
     def post(self, request):
         employee_uuid = request.data.get("employee")
         attendance_date = request.data.get("attendance_date")
@@ -628,6 +717,17 @@ class AttendanceCheckInView(APIView):
 class AttendanceCheckOutView(APIView):
     permission_classes = [IsAuthenticated]
 
+    @extend_schema(
+        request=inline_serializer(
+            name="AttendanceCheckOutRequest",
+            fields={
+                "employee": serializers.UUIDField(),
+                "attendance_date": serializers.DateField(required=False),
+            },
+        ),
+        responses={200: AttendanceSerializer},
+        summary="Employee Check-Out",
+    )
     def post(self, request):
         employee_uuid = request.data.get("employee")
         attendance_date = request.data.get("attendance_date")
@@ -646,10 +746,14 @@ class AttendanceCheckOutView(APIView):
             )
 
         try:
-            employee = Employee.objects.get(
-                uuid=employee_uuid
+            employee = get_employee_by_uuid(employee_uuid)
+        except ValueError:
+            return Response(
+                error_payload(message="Invalid employee UUID."),
+                status=status.HTTP_400_BAD_REQUEST,
             )
-        except Employee.DoesNotExist:
+
+        if employee is None:
             return Response(
                 error_payload(
                     message="Employee not found."
@@ -684,7 +788,7 @@ class AttendanceCheckOutView(APIView):
                     status=status.HTTP_400_BAD_REQUEST,
                 )
 
-            if attendance_date > timezone.localdate():
+            if attendance_date > get_employee_local_date(employee):
                 return Response(
                     error_payload(
                         message="Attendance date cannot be in the future.",

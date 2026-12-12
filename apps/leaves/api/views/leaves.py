@@ -1,8 +1,12 @@
+from datetime import date
+import uuid as uuid_lib
+
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError
 from django.shortcuts import get_object_or_404
 from django.db.models import Q
-from rest_framework import status
+from drf_spectacular.utils import OpenApiParameter, extend_schema, inline_serializer
+from rest_framework import serializers, status
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
@@ -60,6 +64,19 @@ class LeaveListCreateView(APIView):
 
         return queryset
 
+    @extend_schema(
+        operation_id="leaves_list",
+        parameters=[
+            OpenApiParameter(name="employee", type=str, required=False),
+            OpenApiParameter(name="status", type=str, required=False),
+            OpenApiParameter(name="leave_type", type=str, required=False),
+            OpenApiParameter(name="start_date", type=str, required=False),
+            OpenApiParameter(name="end_date", type=str, required=False),
+            OpenApiParameter(name="search", type=str, required=False),
+        ],
+        responses={200: LeaveSerializer(many=True)},
+        summary="List Leave Requests",
+    )
     def get(self, request):
         queryset = self.get_queryset(request.user)
 
@@ -81,8 +98,15 @@ class LeaveListCreateView(APIView):
         search = request.query_params.get("search")
 
         if employee_uuid:
+            try:
+                parsed_employee_uuid = uuid_lib.UUID(str(employee_uuid))
+            except (ValueError, TypeError, AttributeError):
+                return Response(
+                    error_payload(message="Invalid employee UUID."),
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
             queryset = queryset.filter(
-                employee__uuid=employee_uuid
+                employee__uuid=parsed_employee_uuid
             )
 
         if leave_status:
@@ -92,10 +116,24 @@ class LeaveListCreateView(APIView):
             queryset = queryset.filter(leave_type=leave_type)
 
         if start_date:
-            queryset = queryset.filter(end_date__gte=start_date)
+            try:
+                parsed_start = date.fromisoformat(start_date)
+            except (ValueError, TypeError):
+                return Response(
+                    error_payload(message="Invalid start_date. Use YYYY-MM-DD format."),
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            queryset = queryset.filter(end_date__gte=parsed_start)
 
         if end_date:
-            queryset = queryset.filter(start_date__lte=end_date)
+            try:
+                parsed_end = date.fromisoformat(end_date)
+            except (ValueError, TypeError):
+                return Response(
+                    error_payload(message="Invalid end_date. Use YYYY-MM-DD format."),
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            queryset = queryset.filter(start_date__lte=parsed_end)
 
         if search:
             from django.db.models import Q
@@ -120,6 +158,11 @@ class LeaveListCreateView(APIView):
 
         return StandardPagination()
 
+    @extend_schema(
+        request=LeaveCreateSerializer,
+        responses={201: LeaveSerializer},
+        summary="Apply For Leave",
+    )
     def post(self, request):
         serializer = LeaveCreateSerializer(
             data=request.data,
@@ -305,6 +348,11 @@ class LeaveDetailView(APIView):
 
         return queryset.filter(uuid=uuid).first()
 
+    @extend_schema(
+        operation_id="leaves_retrieve_by_uuid",
+        responses={200: LeaveSerializer},
+        summary="Retrieve Leave Request",
+    )
     def get(self, request, uuid):
         leave = self.get_object(uuid, request.user)
 
@@ -322,9 +370,19 @@ class LeaveDetailView(APIView):
             status=status.HTTP_200_OK,
         )
 
+    @extend_schema(
+        request=LeaveUpdateSerializer,
+        responses={200: LeaveSerializer},
+        summary="Update Leave Request",
+    )
     def put(self, request, uuid):
         return self._update(request, uuid, partial=False)
 
+    @extend_schema(
+        request=LeaveUpdateSerializer,
+        responses={200: LeaveSerializer},
+        summary="Partial Update Leave Request",
+    )
     def patch(self, request, uuid):
         return self._update(request, uuid, partial=True)
 
@@ -375,6 +433,20 @@ class LeaveDetailView(APIView):
             status=status.HTTP_200_OK,
         )
 
+    @extend_schema(
+        responses={
+            200: inline_serializer(
+                name="LeaveDeleteResponse",
+                fields={
+                    "success": serializers.BooleanField(default=True),
+                    "message": serializers.CharField(
+                        default="Leave request deleted successfully."
+                    ),
+                },
+            )
+        },
+        summary="Delete Leave Request",
+    )
     def delete(self, request, uuid):
         leave = self.get_object(uuid, request.user)
 
@@ -401,6 +473,11 @@ class LeaveDetailView(APIView):
 class LeaveRestoreView(APIView):
     permission_classes = [IsAuthenticated]
 
+    @extend_schema(
+        request=None,
+        responses={200: LeaveSerializer},
+        summary="Restore Leave Request",
+    )
     def post(self, request, uuid):
         queryset = Leave.all_objects.select_related(
             "employee",
@@ -452,7 +529,7 @@ class LeaveRestoreView(APIView):
                 employee__organization_id=request.user.organization_id
             ).filter(
                 Q(employee=manager_employee)
-                | Q(employee__manager=manager_employee)
+                | Q(employee__reporting_manager=manager_employee)
             )
 
         # Employee: own leave only
@@ -511,6 +588,11 @@ class LeaveReviewView(APIView):
     permission_classes = [IsAuthenticated]
     review_action = None
 
+    @extend_schema(
+        request=LeaveReviewSerializer,
+        responses={200: LeaveSerializer},
+        summary="Review Leave Request",
+    )
     def post(self, request, uuid):
         action = self.review_action
 
@@ -640,6 +722,11 @@ class LeaveRejectView(LeaveReviewView):
 class LeaveCancelView(APIView):
     permission_classes = [IsAuthenticated]
 
+    @extend_schema(
+        request=None,
+        responses={200: LeaveSerializer},
+        summary="Cancel Leave Request",
+    )
     def post(self, request, uuid):
         queryset = Leave.objects.select_related(
             "employee",

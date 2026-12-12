@@ -1,8 +1,8 @@
 from rest_framework import generics, status
-from rest_framework.permissions import IsAuthenticated
+from rest_framework.exceptions import PermissionDenied
 from rest_framework.response import Response
 
-from apps.common.utils import success_payload
+from apps.common.utils import scope_queryset_to_organization, success_payload
 from apps.organization.models import Organization
 from apps.organization.serializers import (
     OrganizationSerializer,
@@ -17,15 +17,22 @@ from apps.common.permissions import (
 )
 
 class OrganizationDetailView(
-    generics.RetrieveUpdateAPIView
+    generics.RetrieveUpdateDestroyAPIView
 ):
     """
-    Retrieve and update an organization.
+    Retrieve, update and soft-delete an organization.
     """
 
     queryset = Organization.objects.all()
 
     lookup_field = "uuid"
+
+    def get_queryset(self):
+        return scope_queryset_to_organization(
+            Organization.objects.all(),
+            self.request.user,
+            lookup="id",
+        )
 
     def get_permissions(self):
         if self.request.method == "GET":
@@ -110,6 +117,22 @@ class OrganizationDetailView(
                     "Organization updated successfully."
                 ),
                 data=response_serializer.data,
+            ),
+            status=status.HTTP_200_OK,
+        )
+
+    def destroy(self, request, *args, **kwargs):
+        if getattr(request.user, "role", None) != "SUPER_ADMIN":
+            raise PermissionDenied(
+                "Only Super Admin can delete organizations."
+            )
+
+        organization = self.get_object()
+        OrganizationService.delete(organization)
+        return Response(
+            success_payload(
+                message="Organization deleted successfully.",
+                data=None,
             ),
             status=status.HTTP_200_OK,
         )

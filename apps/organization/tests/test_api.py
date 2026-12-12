@@ -12,11 +12,21 @@ class OrganizationAPITests(APITestCase):
     def setUp(self):
         self.client = APIClient()
 
+        self.organization = create_organization()
+
+        self.super_admin = User.objects.create_user(
+            username="superadmin",
+            email="superadmin@test.com",
+            password="Admin@123",
+            role=User.Role.SUPER_ADMIN,
+        )
+
         self.admin = User.objects.create_user(
             username="admin",
             email="admin@test.com",
             password="Admin@123",
             role=User.Role.ADMIN,
+            organization=self.organization,
         )
 
         self.employee = User.objects.create_user(
@@ -24,9 +34,8 @@ class OrganizationAPITests(APITestCase):
             email="employee@test.com",
             password="Employee@123",
             role=User.Role.EMPLOYEE,
+            organization=self.organization,
         )
-
-        self.organization = create_organization()
 
     def authenticate_admin(self):
         self.client.force_authenticate(
@@ -49,8 +58,8 @@ class OrganizationAPITests(APITestCase):
             response.data["success"]
         )
 
-    def test_admin_can_create_organization(self):
-        self.authenticate_admin()
+    def test_super_admin_can_create_organization(self):
+        self.client.force_authenticate(user=self.super_admin)
 
         response = self.client.post(
             "/api/v1/organizations/",
@@ -75,6 +84,21 @@ class OrganizationAPITests(APITestCase):
             response.data["data"]["code"],
             "NEW",
         )
+
+    def test_admin_cannot_create_organization(self):
+        self.authenticate_admin()
+
+        response = self.client.post(
+            "/api/v1/organizations/",
+            {
+                "name": "Blocked Company",
+                "code": "BLK",
+                "email": "admin@blk.com",
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 403)
 
     def test_employee_cannot_create_organization(self):
         self.client.force_authenticate(

@@ -167,3 +167,32 @@ class BranchService:
         )
 
         return branch
+
+    @staticmethod
+    @transaction.atomic
+    def delete(branch):
+        """
+        Soft delete a branch.
+        """
+        branch.delete()
+        return branch
+
+    @staticmethod
+    @transaction.atomic
+    def restore(branch):
+        """
+        Restore a soft-deleted branch.
+        """
+        if not branch.is_deleted:
+            raise BusinessRuleException("Branch is already active.")
+
+        if Branch.objects.filter(
+            organization=branch.organization,
+            code=branch.code,
+        ).exists():
+            raise DuplicateResourceException(
+                f"Branch code '{branch.code}' already exists for this organization."
+            )
+
+        branch.restore()
+        return branch

@@ -1,5 +1,9 @@
 from rest_framework import serializers
 
+from apps.common.validators import (
+    validate_email_address,
+    validate_phone_number,
+)
 from apps.organization.models import Branch
 
 
@@ -107,6 +111,16 @@ class BranchCreateSerializer(
     def validate_name(self, value):
         return value.strip()
 
+    def validate_email(self, value):
+        if not value:
+            return value
+        return validate_email_address(value)
+
+    def validate_phone(self, value):
+        if not value:
+            return value
+        return validate_phone_number(value)
+
 class BranchUpdateSerializer(
     serializers.ModelSerializer
 ):
@@ -134,3 +148,13 @@ class BranchUpdateSerializer(
 
     def validate_name(self, value):
         return value.strip()
+
+    def validate_email(self, value):
+        if not value:
+            return value
+        return validate_email_address(value)
+
+    def validate_phone(self, value):
+        if not value:
+            return value
+        return validate_phone_number(value)

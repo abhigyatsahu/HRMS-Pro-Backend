@@ -15,7 +15,9 @@ from apps.employees.models import Employee
 from apps.leaves.models import Leave
 from apps.leaves.services import LeaveService
 from apps.organization.models import Branch, Organization
+from django.db import transaction
 
+from apps.notifications.models import Notification
 
 User = get_user_model()
 
@@ -89,6 +91,53 @@ class LeaveServiceTests(TestCase):
         }
         data.update(overrides)
         return Leave.objects.create(**data)
+
+    def create_user(self, *, username, email, role="EMPLOYEE"):
+        return User.objects.create_user(
+            username=username,
+            email=email,
+            password="TestPassword123!",
+            role=role,
+            organization=self.organization,
+            is_email_verified=True,
+        )
+
+    def create_manager(self):
+        manager_user = self.create_user(
+            username="leave_manager",
+            email="manager@test.com",
+            role="MANAGER",
+        )
+
+        manager = Employee.objects.create(
+            organization=self.organization,
+            branch=self.branch,
+            department=self.department,
+            designation=self.designation,
+            employee_code="MGR0001",
+            first_name="Test",
+            last_name="Manager",
+            work_email="manager@test.com",
+            phone="9876543211",
+            joining_date=date(2026, 6, 15),
+            employment_type="FULL TIME",
+            employment_status="ACTIVE",
+            is_active=True,
+            user=manager_user,
+        )
+
+        return manager, manager_user
+
+    def link_employee_user(self):
+        employee_user = self.create_user(
+            username="leave_employee",
+            email="employee@test.com",
+        )
+
+        self.employee.user = employee_user
+        self.employee.save(update_fields=["user"])
+
+        return employee_user
 
     def test_create_leave_calculates_total_days(self):
         leave = LeaveService.create_leave(
@@ -326,3 +375,146 @@ class LeaveServiceTests(TestCase):
 
         with self.assertRaises(ValidationError):
             LeaveService.cancel_leave(leave=leave)
+
+    def test_create_leave_notifies_reporting_manager(self):
+        manager, manager_user = self.create_manager()
+
+        self.employee.reporting_manager = manager
+        self.employee.save(update_fields=["reporting_manager"])
+
+        with self.captureOnCommitCallbacks(execute=True):
+            leave = LeaveService.create_leave(
+                validated_data={
+                    "employee": self.employee,
+                    "leave_type": LeaveTypeChoices.CASUAL,
+                    "start_date": self.start_date,
+                    "end_date": self.end_date,
+                    "reason": "Personal work",
+                }
+            )
+
+        notification = Notification.objects.get(
+            recipient=manager_user,
+            notification_type=Notification.NotificationType.LEAVE,
+        )
+
+        self.assertEqual(notification.title, "New Leave Application")
+        self.assertIn(str(leave.start_date), notification.message)
+
+    def test_create_leave_without_manager_does_not_create_notification(self):
+        with self.captureOnCommitCallbacks(execute=True):
+            LeaveService.create_leave(
+                validated_data={
+                    "employee": self.employee,
+                    "leave_type": LeaveTypeChoices.CASUAL,
+                    "start_date": self.start_date,
+                    "end_date": self.end_date,
+                    "reason": "Personal work",
+                }
+            )
+
+        self.assertFalse(
+            Notification.objects.filter(
+                notification_type=Notification.NotificationType.LEAVE
+            ).exists()
+        )
+
+    def test_approve_leave_notifies_employee(self):
+        employee_user = self.link_employee_user()
+        leave = self.create_leave()
+
+        with self.captureOnCommitCallbacks(execute=True):
+            LeaveService.approve_leave(
+                leave=leave,
+                reviewer=self.reviewer,
+                remarks="Approved by HR.",
+            )
+
+        notification = Notification.objects.get(
+            recipient=employee_user,
+            title="Leave Application Approved",
+        )
+
+        self.assertIn(str(leave.start_date), notification.message)
+
+    def test_reject_leave_notifies_employee_with_remarks(self):
+        employee_user = self.link_employee_user()
+        leave = self.create_leave()
+
+        with self.captureOnCommitCallbacks(execute=True):
+            LeaveService.reject_leave(
+                leave=leave,
+                reviewer=self.reviewer,
+                remarks="Insufficient leave balance.",
+            )
+
+        notification = Notification.objects.get(
+            recipient=employee_user,
+            title="Leave Application Rejected",
+        )
+
+        self.assertIn(
+            "Insufficient leave balance.",
+            notification.message,
+        )
+
+    def test_cancel_leave_notifies_reporting_manager(self):
+        manager, manager_user = self.create_manager()
+
+        self.employee.reporting_manager = manager
+        self.employee.save(update_fields=["reporting_manager"])
+
+        leave = self.create_leave()
+
+        with self.captureOnCommitCallbacks(execute=True):
+            LeaveService.cancel_leave(leave=leave)
+
+        notification = Notification.objects.get(
+            recipient=manager_user,
+            title="Leave Application Cancelled",
+        )
+
+        self.assertIn(self.employee.full_name, notification.message)
+
+    def test_approve_leave_without_linked_employee_user_does_not_notify(self):
+        leave = self.create_leave()
+
+        with self.captureOnCommitCallbacks(execute=True):
+            LeaveService.approve_leave(
+                leave=leave,
+                reviewer=self.reviewer,
+                remarks="Approved by HR.",
+            )
+
+        self.assertFalse(
+            Notification.objects.filter(
+                title="Leave Application Approved"
+            ).exists()
+        )
+
+    def test_rolled_back_leave_does_not_create_notification(self):
+        manager, manager_user = self.create_manager()
+
+        self.employee.reporting_manager = manager
+        self.employee.save(update_fields=["reporting_manager"])
+
+        with self.captureOnCommitCallbacks(execute=True):
+            with self.assertRaises(RuntimeError):
+                with transaction.atomic():
+                    LeaveService.create_leave(
+                        validated_data={
+                            "employee": self.employee,
+                            "leave_type": LeaveTypeChoices.CASUAL,
+                            "start_date": self.start_date,
+                            "end_date": self.end_date,
+                            "reason": "Personal work",
+                        }
+                    )
+                    raise RuntimeError("Simulated transaction rollback")
+
+        self.assertFalse(
+            Notification.objects.filter(
+                recipient=manager_user,
+                title="New Leave Application",
+            ).exists()
+        )

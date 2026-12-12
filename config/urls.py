@@ -22,6 +22,8 @@ from drf_spectacular.views import (
     SpectacularSwaggerView,
 )
 
+from apps.reports.views import DashboardAnalyticsView
+
 urlpatterns = [
     path(
         "api/auth/",
@@ -56,6 +58,31 @@ urlpatterns = [
         include("apps.attendance.api.urls"),
     ),
     path("api/leaves/", include("apps.leaves.api.urls")),
+    path(
+        "api/notifications/",
+        include("apps.notifications.urls"),
+    ),
+    path(
+        "api/payroll/",
+        include("apps.payroll.urls"),
+    ),
+    path(
+        "api/documents/",
+        include("apps.documents.urls"),
+    ),
+    path(
+        "api/audit-logs/",
+        include("apps.auditlogs.urls"),
+    ),
+    path(
+        "api/reports/",
+        include("apps.reports.urls"),
+    ),
+    path(
+        "api/dashboard/stats/",
+        DashboardAnalyticsView.as_view(),
+        name="dashboard-stats",
+    ),
     path("admin/", admin.site.urls),
     path(
         "api/schema/",

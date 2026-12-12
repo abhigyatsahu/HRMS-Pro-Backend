@@ -8,4 +8,4 @@ class BusinessRuleException(HRMSException):
     """
 
     status_code = 400
-    code = "business_rule"
+    default_code = "business_rule"

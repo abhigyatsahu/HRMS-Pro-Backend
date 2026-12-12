@@ -1,12 +1,19 @@
-from rest_framework import generics, status
+from django.shortcuts import get_object_or_404
+from drf_spectacular.utils import extend_schema, inline_serializer
+from rest_framework import generics, serializers, status
 from rest_framework.response import Response
+from rest_framework.views import APIView
 
 from apps.common.permissions import (
     OrganizationManagePermission,
     OrganizationReadPermission,
     OrganizationStatusPermission,
 )
-from apps.common.utils import success_payload
+from apps.common.utils import (
+    enforce_organization_write_scope,
+    scope_queryset_to_organization,
+    success_payload,
+)
 from apps.departments.models import Department
 from apps.departments.serializers import (
     DepartmentCreateSerializer,
@@ -49,6 +56,13 @@ class DepartmentListCreateView(
     ordering = (
         "name",
     )
+
+    def get_queryset(self):
+        return scope_queryset_to_organization(
+            Department.objects.select_related("organization").all(),
+            self.request.user,
+            lookup="organization_id",
+        )
 
     def get_permissions(self):
         if self.request.method == "GET":
@@ -124,6 +138,11 @@ class DepartmentListCreateView(
             raise_exception=True
         )
 
+        enforce_organization_write_scope(
+            request.user,
+            serializer.validated_data.get("organization_uuid"),
+        )
+
         department = DepartmentService.create(
             serializer.validated_data
         )
@@ -146,10 +165,10 @@ class DepartmentListCreateView(
         )
 
 class DepartmentDetailView(
-    generics.RetrieveUpdateAPIView
+    generics.RetrieveUpdateDestroyAPIView
 ):
     """
-    Retrieve and update a department.
+    Retrieve, update, and soft delete a department.
     """
 
     queryset = (
@@ -159,6 +178,13 @@ class DepartmentDetailView(
     )
 
     lookup_field = "uuid"
+
+    def get_queryset(self):
+        return scope_queryset_to_organization(
+            Department.objects.select_related("organization").all(),
+            self.request.user,
+            lookup="organization_id",
+        )
 
     def get_permissions(self):
         return [
@@ -246,6 +272,24 @@ class DepartmentDetailView(
             status=status.HTTP_200_OK,
         )
 
+    def destroy(
+        self,
+        request,
+        *args,
+        **kwargs,
+    ):
+        department = self.get_object()
+
+        DepartmentService.delete(department)
+
+        return Response(
+            success_payload(
+                message="Department deleted successfully.",
+                data=None,
+            ),
+            status=status.HTTP_200_OK,
+        )
+
 class DepartmentActivateView(
     generics.GenericAPIView
 ):
@@ -266,6 +310,13 @@ class DepartmentActivateView(
     permission_classes = (
         OrganizationStatusPermission,
     )
+
+    def get_queryset(self):
+        return scope_queryset_to_organization(
+            Department.objects.select_related("organization").all(),
+            self.request.user,
+            lookup="organization_id",
+        )
 
     def post(
         self,
@@ -318,6 +369,13 @@ class DepartmentDeactivateView(
         OrganizationStatusPermission,
     )
 
+    def get_queryset(self):
+        return scope_queryset_to_organization(
+            Department.objects.select_related("organization").all(),
+            self.request.user,
+            lookup="organization_id",
+        )
+
     def post(
         self,
         request,
@@ -342,6 +400,50 @@ class DepartmentDeactivateView(
                     "Department deactivated "
                     "successfully."
                 ),
+                data=serializer.data,
+            ),
+            status=status.HTTP_200_OK,
+        )
+
+
+class DepartmentRestoreView(APIView):
+    """
+    Restore a soft-deleted department.
+    """
+
+    permission_classes = (
+        OrganizationManagePermission,
+    )
+
+    @extend_schema(
+        request=None,
+        responses={
+            200: inline_serializer(
+                name="DepartmentRestoreSuccessResponse",
+                fields={
+                    "success": serializers.BooleanField(default=True),
+                    "message": serializers.CharField(
+                        default="Department restored successfully."
+                    ),
+                    "data": DepartmentSerializer(),
+                },
+            )
+        },
+        summary="Restore Department",
+        description="Restore a soft-deleted department by its UUID.",
+    )
+    def post(self, request, uuid):
+        queryset = scope_queryset_to_organization(
+            Department.all_objects.select_related("organization"),
+            request.user,
+            lookup="organization_id",
+        )
+        department = get_object_or_404(queryset, uuid=uuid)
+        department = DepartmentService.restore(department)
+        serializer = DepartmentSerializer(department)
+        return Response(
+            success_payload(
+                message="Department restored successfully.",
                 data=serializer.data,
             ),
             status=status.HTTP_200_OK,

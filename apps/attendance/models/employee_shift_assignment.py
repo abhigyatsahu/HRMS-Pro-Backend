@@ -95,18 +95,20 @@ class EmployeeShiftAssignment(SoftDeleteModel, TimeStampedModel):
                 )
 
         if self.employee_id and self.effective_from:
-            overlapping = EmployeeShiftAssignment.objects.filter(
-                employee_id=self.employee_id,
-                is_active=True,
-                effective_from__lte=(
-                    self.effective_to
-                    if self.effective_to
-                    else self.effective_from
-                ),
-            ).filter(
-                Q(effective_to__isnull=True)
-                | Q(effective_to__gte=self.effective_from)
+            overlapping = (
+                EmployeeShiftAssignment.objects.filter(
+                    employee_id=self.employee_id,
+                    is_active=True,
+                )
+                .filter(
+                    Q(effective_to__isnull=True)
+                    | Q(effective_to__gte=self.effective_from)
+                )
             )
+            if self.effective_to is not None:
+                overlapping = overlapping.filter(
+                    effective_from__lte=self.effective_to
+                )
 
             if self.pk:
                 overlapping = overlapping.exclude(pk=self.pk)

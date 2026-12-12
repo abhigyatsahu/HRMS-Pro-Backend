@@ -1,5 +1,6 @@
 from django.db import transaction
 
+from apps.common.exceptions import DuplicateResourceException
 from apps.employees.models import Employee
 
 
@@ -11,6 +12,19 @@ class EmployeeService:
         """
         Create a new employee.
         """
+        organization = validated_data.get("organization")
+        employee_code = validated_data.get("employee_code")
+        if (
+            organization
+            and employee_code
+            and Employee.objects.filter(
+                organization=organization,
+                employee_code=employee_code,
+            ).exists()
+        ):
+            raise DuplicateResourceException(
+                f"Employee code '{employee_code}' already exists for this organization."
+            )
 
         employee = Employee.objects.create(
             **validated_data
@@ -28,6 +42,19 @@ class EmployeeService:
         """
         Update an existing employee.
         """
+        target_org = validated_data.get("organization", employee.organization)
+        target_code = validated_data.get("employee_code", employee.employee_code)
+        if (
+            Employee.objects.filter(
+                organization=target_org,
+                employee_code=target_code,
+            )
+            .exclude(pk=employee.pk)
+            .exists()
+        ):
+            raise DuplicateResourceException(
+                f"Employee code '{target_code}' already exists for this organization."
+            )
 
         for field, value in validated_data.items():
             setattr(
@@ -57,6 +84,17 @@ class EmployeeService:
         """
         Restore a soft-deleted employee.
         """
+        if (
+            Employee.objects.filter(
+                organization=employee.organization,
+                employee_code=employee.employee_code,
+            )
+            .exclude(pk=employee.pk)
+            .exists()
+        ):
+            raise DuplicateResourceException(
+                f"Employee code '{employee.employee_code}' already exists for this organization."
+            )
 
         employee.restore()
 

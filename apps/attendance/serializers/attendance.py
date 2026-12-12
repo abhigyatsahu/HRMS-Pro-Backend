@@ -1,8 +1,24 @@
+from zoneinfo import ZoneInfo
+
 from django.utils import timezone
 from rest_framework import serializers
 
 from apps.employees.models import Employee
-from apps.attendance.models import Attendance, Shift
+from apps.attendance.models import (
+    Attendance,
+    OrganizationAttendanceConfig,
+    Shift,
+)
+
+
+def _employee_today(employee):
+    config = OrganizationAttendanceConfig.objects.filter(
+        organization=employee.organization,
+        is_active=True,
+    ).first()
+    if config:
+        return timezone.localdate(timezone=ZoneInfo(config.timezone))
+    return timezone.localdate()
 
 class EmployeeNestedSerializer(serializers.ModelSerializer):
     full_name = serializers.ReadOnlyField()
@@ -91,16 +107,16 @@ class AttendanceCreateSerializer(serializers.ModelSerializer):
             )
 
     def validate_attendance_date(self, value):
-        if value > timezone.localdate():
-            raise serializers.ValidationError(
-                "Attendance date cannot be in the future."
-            )
-
         return value
 
     def validate(self, attrs):
         employee = attrs["employee"]
         attendance_date = attrs["attendance_date"]
+
+        if attendance_date > _employee_today(employee):
+            raise serializers.ValidationError(
+                {"attendance_date": "Attendance date cannot be in the future."}
+            )
 
         if Attendance.objects.filter(
             employee=employee,
@@ -156,11 +172,6 @@ class AttendanceUpdateSerializer(serializers.ModelSerializer):
             )
 
     def validate_attendance_date(self, value):
-        if value > timezone.localdate():
-            raise serializers.ValidationError(
-                "Attendance date cannot be in the future."
-            )
-
         return value
 
     def validate(self, attrs):
@@ -171,10 +182,20 @@ class AttendanceUpdateSerializer(serializers.ModelSerializer):
             instance.employee,
         )
 
+        if employee.organization_id != instance.employee.organization_id:
+            raise serializers.ValidationError(
+                {"employee": "Cannot reassign attendance to another organization."}
+            )
+
         attendance_date = attrs.get(
             "attendance_date",
             instance.attendance_date,
         )
+
+        if attendance_date > _employee_today(employee):
+            raise serializers.ValidationError(
+                {"attendance_date": "Attendance date cannot be in the future."}
+            )
 
         duplicate_query = Attendance.objects.filter(
             employee=employee,

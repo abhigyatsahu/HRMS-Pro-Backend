@@ -3,6 +3,7 @@ from .department import (
     DepartmentDeactivateView,
     DepartmentDetailView,
     DepartmentListCreateView,
+    DepartmentRestoreView,
 )
 
 __all__ = [
@@ -10,4 +11,5 @@ __all__ = [
     "DepartmentDetailView",
     "DepartmentActivateView",
     "DepartmentDeactivateView",
+    "DepartmentRestoreView",
 ]

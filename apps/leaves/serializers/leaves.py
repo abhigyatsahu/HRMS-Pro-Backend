@@ -1,12 +1,26 @@
+from zoneinfo import ZoneInfo
+
 from django.utils import timezone
 from rest_framework import serializers
 
+from apps.attendance.models import OrganizationAttendanceConfig
 from apps.common.choices.leave import (
     LeaveStatusChoices,
     LeaveTypeChoices,
 )
 from apps.employees.models import Employee
 from apps.leaves.models import Leave
+
+
+def _get_leave_local_date(employee):
+    if employee and employee.organization_id:
+        config = OrganizationAttendanceConfig.objects.filter(
+            organization_id=employee.organization_id,
+            is_active=True,
+        ).first()
+        if config:
+            return timezone.localdate(timezone=ZoneInfo(config.timezone))
+    return timezone.localdate()
 
 
 class LeaveEmployeeSerializer(serializers.ModelSerializer):
@@ -24,7 +38,7 @@ class LeaveEmployeeSerializer(serializers.ModelSerializer):
         ]
         read_only_fields = fields
 
-    def get_full_name(self, obj):
+    def get_full_name(self, obj) -> str:
         return " ".join(
             part for part in [
                 obj.first_name,
@@ -37,6 +51,16 @@ class LeaveEmployeeSerializer(serializers.ModelSerializer):
 
 class LeaveSerializer(serializers.ModelSerializer):
     employee = LeaveEmployeeSerializer(read_only=True)
+    reviewed_by_uuid = serializers.UUIDField(
+        source="reviewed_by.uuid",
+        read_only=True,
+        allow_null=True,
+    )
+    reviewed_by_email = serializers.EmailField(
+        source="reviewed_by.email",
+        read_only=True,
+        allow_null=True,
+    )
 
     class Meta:
         model = Leave
@@ -52,6 +76,8 @@ class LeaveSerializer(serializers.ModelSerializer):
             "applied_at",
             "reviewed_at",
             "reviewed_by",
+            "reviewed_by_uuid",
+            "reviewed_by_email",
             "reviewer_remarks",
             "is_deleted",
             "deleted_at",
@@ -173,7 +199,8 @@ class LeaveCreateSerializer(serializers.ModelSerializer):
                 )
             })
 
-        if start_date and start_date < timezone.localdate():
+        today = _get_leave_local_date(attrs.get("employee"))
+        if start_date and start_date < today:
             raise serializers.ValidationError({
                 "start_date": (
                     "Leave cannot be applied for a past date."
@@ -218,7 +245,10 @@ class LeaveUpdateSerializer(serializers.ModelSerializer):
                 )
             })
 
-        if start_date and start_date < timezone.localdate():
+        today = _get_leave_local_date(
+            self.instance.employee if self.instance else None
+        )
+        if start_date and start_date < today:
             raise serializers.ValidationError({
                 "start_date": (
                     "Leave cannot be applied for a past date."
