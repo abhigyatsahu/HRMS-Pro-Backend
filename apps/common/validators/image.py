@@ -21,13 +21,14 @@ def validate_image_dimensions(
 
     try:
         image = Image.open(file)
-
         width, height = image.size
-
     except Exception as exc:
         raise ValidationError(
             "Invalid image file."
         ) from exc
+    finally:
+        if hasattr(file, "seek"):
+            file.seek(0)
 
     if width < min_width or height < min_height:
         raise ValidationError(

@@ -23,6 +23,7 @@ class DepartmentAPITests(APITestCase):
             email="admin@example.com",
             password="Admin@123",
             role=User.Role.ADMIN,
+            organization=self.organization,
         )
 
         self.hr_manager = User.objects.create_user(
@@ -30,6 +31,7 @@ class DepartmentAPITests(APITestCase):
             email="hr@example.com",
             password="HR@123",
             role=User.Role.HR_MANAGER,
+            organization=self.organization,
         )
 
         self.employee = User.objects.create_user(
@@ -37,6 +39,7 @@ class DepartmentAPITests(APITestCase):
             email="employee@example.com",
             password="Employee@123",
             role=User.Role.EMPLOYEE,
+            organization=self.organization,
         )
 
         self.department = create_department(
@@ -544,3 +547,58 @@ class DepartmentAPITests(APITestCase):
         self.assertTrue(
             response.data["success"]
         )
+
+    def test_admin_can_soft_delete_and_restore_department(self):
+        self.client.force_authenticate(user=self.admin)
+
+        delete_response = self.client.delete(self.detail_url)
+        self.assertEqual(delete_response.status_code, status.HTTP_200_OK)
+        self.assertFalse(Department.objects.filter(uuid=self.department.uuid).exists())
+        self.assertTrue(
+            Department.all_objects.filter(
+                uuid=self.department.uuid, is_deleted=True
+            ).exists()
+        )
+
+        restore_url = reverse(
+            "department-restore",
+            kwargs={"uuid": self.department.uuid},
+        )
+        restore_response = self.client.post(restore_url)
+        self.assertEqual(restore_response.status_code, status.HTTP_200_OK)
+        self.assertTrue(
+            Department.objects.filter(
+                uuid=self.department.uuid, is_deleted=False
+            ).exists()
+        )
+
+    def test_cross_organization_isolation(self):
+        other_org = create_organization(name="Other Corp", code="OTH")
+        other_dept = create_department(
+            organization=other_org,
+            name="Other Dept",
+            code="ODP",
+        )
+        self.client.force_authenticate(user=self.admin)
+
+        list_response = self.client.get(self.list_url)
+        uuids = [item["uuid"] for item in list_response.data["data"]["items"]]
+        self.assertIn(str(self.department.uuid), uuids)
+        self.assertNotIn(str(other_dept.uuid), uuids)
+
+        detail_url = reverse("department-detail", kwargs={"uuid": other_dept.uuid})
+        self.assertEqual(
+            self.client.get(detail_url).status_code,
+            status.HTTP_404_NOT_FOUND,
+        )
+
+        create_response = self.client.post(
+            self.list_url,
+            {
+                "organization_uuid": str(other_org.uuid),
+                "name": "Cross Org Dept",
+                "code": "XOD",
+            },
+            format="json",
+        )
+        self.assertEqual(create_response.status_code, status.HTTP_403_FORBIDDEN)

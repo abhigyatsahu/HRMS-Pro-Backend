@@ -2,12 +2,12 @@ from django.shortcuts import get_object_or_404
 
 from rest_framework import status
 from rest_framework import serializers
-from rest_framework.permissions import IsAuthenticated
+from rest_framework.exceptions import PermissionDenied
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from drf_spectacular.utils import extend_schema, inline_serializer
 
-from apps.common.utils import success_payload
+from apps.common.utils import scope_queryset_to_organization, success_payload
 from apps.organization.models import Organization
 from apps.organization.serializers import (
     OrganizationSerializer,
@@ -45,7 +45,11 @@ class OrganizationActivateView(APIView):
     )
     def post(self, request, uuid):
         organization = get_object_or_404(
-            Organization,
+            scope_queryset_to_organization(
+                Organization.objects.all(),
+                request.user,
+                lookup="id",
+            ),
             uuid=uuid,
         )
 
@@ -94,7 +98,11 @@ class OrganizationDeactivateView(APIView):
     )
     def post(self, request, uuid):
         organization = get_object_or_404(
-            Organization,
+            scope_queryset_to_organization(
+                Organization.objects.all(),
+                request.user,
+                lookup="id",
+            ),
             uuid=uuid,
         )
 
@@ -112,6 +120,39 @@ class OrganizationDeactivateView(APIView):
                     "Organization deactivated successfully."
                 ),
                 data=serializer.data,
+            ),
+            status=status.HTTP_200_OK,
+        )
+
+
+class OrganizationRestoreView(APIView):
+    """
+    Restore a soft-deleted organization.
+    """
+
+    permission_classes = [OrganizationStatusPermission]
+
+    @extend_schema(
+        request=None,
+        responses={200: OrganizationSerializer},
+        summary="Restore Organization",
+        description="Restore a soft-deleted organization by its UUID.",
+    )
+    def post(self, request, uuid):
+        if getattr(request.user, "role", None) != "SUPER_ADMIN":
+            raise PermissionDenied(
+                "Only Super Admin can restore organizations."
+            )
+
+        organization = get_object_or_404(
+            Organization.all_objects.all(),
+            uuid=uuid,
+        )
+        organization = OrganizationService.restore(organization)
+        return Response(
+            success_payload(
+                message="Organization restored successfully.",
+                data=OrganizationSerializer(organization).data,
             ),
             status=status.HTTP_200_OK,
         )

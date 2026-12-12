@@ -12,7 +12,7 @@ class SoftDeleteTests(TestCase):
             username="admin_sd",
             email="admin_sd@test.com",
             password="Admin@123_sd",
-            role=User.Role.ADMIN,
+            role=User.Role.SUPER_ADMIN,
         )
         self.client.force_authenticate(user=self.admin)
 

@@ -11,12 +11,14 @@ def create_user(
     *,
     email="admin@test.com",
     role=User.Role.ADMIN,
+    organization=None,
 ):
     return User.objects.create_user(
         username=email,
         email=email,
         password="TestPassword123!",
         role=role,
+        organization=organization,
         is_active=True,
     )
 

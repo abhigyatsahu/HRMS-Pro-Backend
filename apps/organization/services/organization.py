@@ -131,3 +131,29 @@ class OrganizationService:
         )
 
         return organization
+
+    @staticmethod
+    @transaction.atomic
+    def delete(organization):
+        """
+        Soft delete an organization.
+        """
+        organization.delete()
+        return organization
+
+    @staticmethod
+    @transaction.atomic
+    def restore(organization):
+        """
+        Restore a soft-deleted organization.
+        """
+        if not organization.is_deleted:
+            raise BusinessRuleException("Organization is already active.")
+
+        if Organization.objects.filter(code=organization.code).exists():
+            raise DuplicateResourceException(
+                f"Organization code '{organization.code}' already exists."
+            )
+
+        organization.restore()
+        return organization

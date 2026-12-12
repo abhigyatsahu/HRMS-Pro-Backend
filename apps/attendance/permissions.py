@@ -39,7 +39,7 @@ def get_attendance_queryset(user, include_deleted=False):
     role = user.role
 
     if role == SUPER_ADMIN:
-        return queryset.select_related("employee")
+        return queryset.select_related("employee", "shift")
 
     if not user.organization_id:
         raise PermissionDenied(
@@ -49,7 +49,7 @@ def get_attendance_queryset(user, include_deleted=False):
     if role in [ADMIN, HR_MANAGER]:
         return queryset.filter(
             employee__organization_id=user.organization_id
-        ).select_related("employee")
+        ).select_related("employee", "shift")
 
     if role == MANAGER:
         manager_employee = get_linked_employee(user)
@@ -69,7 +69,7 @@ def get_attendance_queryset(user, include_deleted=False):
         ).filter(
             Q(employee_id=manager_employee.id)
             | Q(employee__reporting_manager_id=manager_employee.id)
-        ).select_related("employee")
+        ).select_related("employee", "shift")
 
     if role == EMPLOYEE:
         employee = get_linked_employee(user)
@@ -87,7 +87,7 @@ def get_attendance_queryset(user, include_deleted=False):
         return queryset.filter(
             employee_id=employee.id,
             employee__organization_id=user.organization_id,
-        ).select_related("employee")
+        ).select_related("employee", "shift")
 
     raise PermissionDenied(
         "You do not have permission to access attendance."

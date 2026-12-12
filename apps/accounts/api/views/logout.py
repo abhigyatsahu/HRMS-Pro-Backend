@@ -10,6 +10,7 @@ from drf_spectacular.utils import extend_schema, inline_serializer
 from rest_framework_simplejwt.exceptions import TokenError
 from rest_framework_simplejwt.tokens import RefreshToken
 
+from ...authentication import enforce_csrf
 from ...services.auth_service import clear_auth_cookies
 import logging
 
@@ -35,6 +36,7 @@ class LogoutView(APIView):
         description="Clear access and refresh tokens from HTTP-only cookies and blacklist the refresh token.",
     )
     def post(self, request):
+        enforce_csrf(request)
         logger.debug("Processing logout")
         refresh_token = request.COOKIES.get(
             settings.JWT_REFRESH_COOKIE

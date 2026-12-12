@@ -94,18 +94,20 @@ class DesignationShiftAssignment(SoftDeleteModel, TimeStampedModel):
                 )
 
         if self.designation_id and self.effective_from:
-            overlapping = DesignationShiftAssignment.objects.filter(
-                designation_id=self.designation_id,
-                is_active=True,
-                effective_from__lte=(
-                    self.effective_to or self.effective_from
-                    if self.effective_to
-                    else self.effective_from
-                ),
-            ).filter(
-                Q(effective_to__isnull=True)
-                | Q(effective_to__gte=self.effective_from)
+            overlapping = (
+                DesignationShiftAssignment.objects.filter(
+                    designation_id=self.designation_id,
+                    is_active=True,
+                )
+                .filter(
+                    Q(effective_to__isnull=True)
+                    | Q(effective_to__gte=self.effective_from)
+                )
             )
+            if self.effective_to is not None:
+                overlapping = overlapping.filter(
+                    effective_from__lte=self.effective_to
+                )
 
             if self.pk:
                 overlapping = overlapping.exclude(pk=self.pk)

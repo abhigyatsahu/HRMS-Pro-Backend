@@ -11,6 +11,7 @@ from drf_spectacular.utils import extend_schema, inline_serializer
 from rest_framework_simplejwt.exceptions import TokenError
 from rest_framework_simplejwt.tokens import RefreshToken
 
+from ...authentication import enforce_csrf
 from ...services.auth_service import (
     clear_auth_cookies,
     set_access_cookie,
@@ -49,6 +50,7 @@ class RefreshTokenView(APIView):
         description="Refresh user credentials and cookies using the stored refresh token cookie.",
     )
     def post(self, request):
+        enforce_csrf(request)
         logger.debug("Trying Session Refresh")
         token = request.COOKIES.get(
             settings.JWT_REFRESH_COOKIE

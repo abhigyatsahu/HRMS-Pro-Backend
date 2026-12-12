@@ -14,12 +14,14 @@ from .factories import (
 class BranchAPITests(APITestCase):
 
     def setUp(self):
-        self.user = create_user()
-
         self.organization = (
             create_organization(
                 code="ORG001"
             )
+        )
+
+        self.user = create_user(
+            organization=self.organization
         )
 
         self.branch = create_branch(

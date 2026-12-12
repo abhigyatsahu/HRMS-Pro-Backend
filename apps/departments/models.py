@@ -67,6 +67,9 @@ class Department(SoftDeleteModel):
                     "organization",
                     "code",
                 ],
+                condition=models.Q(
+                    is_deleted=False
+                ),
                 name="unique_department_code_per_org",
             ),
         ]

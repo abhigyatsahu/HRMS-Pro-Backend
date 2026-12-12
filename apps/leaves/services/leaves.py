@@ -1,3 +1,4 @@
+from datetime import date
 
 from django.core.exceptions import ValidationError
 from django.db import transaction
@@ -6,8 +7,14 @@ from django.utils import timezone
 from apps.common.choices.leave import LeaveStatusChoices
 from apps.employees.models import Employee
 from apps.leaves.models import Leave
+import logging
+from apps.accounts.models import User
+from apps.notifications.models import Notification
+from apps.notifications.services import NotificationService
+from django.db import transaction
 
-
+from apps.notifications.models import Notification
+logger = logging.getLogger(__name__)
 class LeaveService:
 
     @staticmethod
@@ -80,7 +87,21 @@ class LeaveService:
         data["total_days"] = total_days
         data["status"] = LeaveStatusChoices.PENDING
 
-        return Leave.objects.create(**data)
+        leave = Leave.objects.create(**data)
+
+        manager = employee.reporting_manager
+
+        if manager and manager.user_id:
+            LeaveService._schedule_leave_notification(
+                recipient_id=manager.user_id,
+                title="New Leave Application",
+                message=(
+                    f"{employee.full_name} has submitted a leave application "
+                    f"from {leave.start_date} to {leave.end_date}."
+                ),
+            )
+
+        return leave
 
     @staticmethod
     @transaction.atomic
@@ -238,6 +259,27 @@ class LeaveService:
             "updated_at",
         ])
 
+        if action == "approve":
+            LeaveService._schedule_leave_notification(
+                recipient_id=employee.user_id,
+                title="Leave Application Approved",
+                message=(
+                    f"Your leave application from {leave.start_date} "
+                    f"to {leave.end_date} has been approved."
+                ),
+            )
+
+        elif action == "reject":
+            LeaveService._schedule_leave_notification(
+                recipient_id=employee.user_id,
+                title="Leave Application Rejected",
+                message=(
+                    f"Your leave application from {leave.start_date} "
+                    f"to {leave.end_date} has been rejected. "
+                    f"Remarks: {remarks}"
+                ),
+            )
+
         return leave
 
     @staticmethod
@@ -263,7 +305,7 @@ class LeaveService:
     @staticmethod
     @transaction.atomic
     def cancel_leave(*, leave):
-        Employee.objects.select_for_update().get(
+        employee = Employee.objects.select_for_update().get(
             pk=leave.employee_id
         )
 
@@ -272,8 +314,8 @@ class LeaveService:
         )
 
         if leave.status not in (
-            LeaveStatusChoices.PENDING,
-            LeaveStatusChoices.APPROVED,
+                LeaveStatusChoices.PENDING,
+                LeaveStatusChoices.APPROVED,
         ):
             raise ValidationError(
                 "Only pending or approved leave can be cancelled."
@@ -285,6 +327,19 @@ class LeaveService:
             "updated_at",
         ])
 
+        manager = employee.reporting_manager
+
+        if manager and manager.user_id:
+            LeaveService._schedule_leave_notification(
+                recipient_id=manager.user_id,
+                title="Leave Application Cancelled",
+                message=(
+                    f"{employee.full_name} has cancelled their leave "
+                    f"application from {leave.start_date} "
+                    f"to {leave.end_date}."
+                ),
+            )
+
         return leave
 
     @staticmethod
@@ -293,3 +348,44 @@ class LeaveService:
             raise ValidationError(
                 "Only pending leave requests can be reviewed."
             )
+
+
+    @staticmethod
+    def _schedule_leave_notification(
+        *,
+        recipient_id,
+        title,
+        message,
+    ):
+        if not recipient_id:
+            return
+
+        def create_notification():
+            try:
+                recipient = User.objects.filter(
+                    pk=recipient_id,
+                    is_active=True,
+                ).first()
+
+                if not recipient:
+                    return
+
+                NotificationService.create_notification(
+                    recipient=recipient,
+                    title=title,
+                    message=message,
+                    notification_type=Notification.NotificationType.LEAVE,
+                    source=Notification.Source.AUTOMATIC,
+                    in_app_enabled=True,
+                    email_enabled=True,
+                )
+
+            except Exception:
+                logger.exception(
+                    "Failed to create automatic leave notification. "
+                    "Recipient ID: %s",
+                    recipient_id,
+                )
+
+        transaction.on_commit(create_notification)
+

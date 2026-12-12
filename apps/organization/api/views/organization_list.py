@@ -2,7 +2,9 @@ from rest_framework import generics, status
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
-from apps.common.utils import success_payload
+from rest_framework.exceptions import PermissionDenied
+
+from apps.common.utils import scope_queryset_to_organization, success_payload
 from apps.organization.models import Organization
 from apps.organization.serializers import (
     OrganizationCreateSerializer,
@@ -46,6 +48,13 @@ class OrganizationListCreateView(
         "name",
     )
 
+    def get_queryset(self):
+        return scope_queryset_to_organization(
+            Organization.objects.all(),
+            self.request.user,
+            lookup="id",
+        )
+
     def get_permissions(self):
         if self.request.method == "GET":
             permission_class = (
@@ -67,6 +76,11 @@ class OrganizationListCreateView(
         return OrganizationSerializer
 
     def create(self, request, *args, **kwargs):
+        if getattr(request.user, "role", None) != "SUPER_ADMIN":
+            raise PermissionDenied(
+                "Only Super Admin can create organizations."
+            )
+
         serializer = self.get_serializer(
             data=request.data
         )

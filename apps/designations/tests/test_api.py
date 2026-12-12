@@ -55,6 +55,7 @@ class DesignationAPITests(APITestCase):
             email="admin@test.com",
             password="Test@12345",
             role=User.Role.ADMIN,
+            organization=self.organization,
             is_active=True,
         )
 
@@ -63,6 +64,7 @@ class DesignationAPITests(APITestCase):
             email="hr@test.com",
             password="Test@12345",
             role=User.Role.HR_MANAGER,
+            organization=self.organization,
             is_active=True,
         )
 
@@ -71,6 +73,7 @@ class DesignationAPITests(APITestCase):
             email="manager@test.com",
             password="Test@12345",
             role=User.Role.MANAGER,
+            organization=self.organization,
             is_active=True,
         )
 
@@ -79,6 +82,7 @@ class DesignationAPITests(APITestCase):
             email="employee@test.com",
             password="Test@12345",
             role=User.Role.EMPLOYEE,
+            organization=self.organization,
             is_active=True,
         )
 
@@ -443,7 +447,7 @@ class DesignationAPITests(APITestCase):
         )
 
     def test_same_code_allowed_for_different_organization(self):
-        self.authenticate(self.admin)
+        self.authenticate(self.super_admin)
 
         response = self.client.post(
             self.list_url(),
@@ -1012,8 +1016,45 @@ class DesignationAPITests(APITestCase):
 
         if isinstance(data, dict):
             return data.get(
-                "results",
-                []
+                "items",
+                data.get("results", []),
             )
 
         return data
+
+    def test_cross_organization_isolation(self):
+        other_org = Organization.objects.create(
+            name="Second Org",
+            code="ORG2",
+            is_active=True,
+        )
+        other_designation = Designation.objects.create(
+            organization=other_org,
+            name="Other Role",
+            code="ORL",
+            level=1,
+            is_active=True,
+        )
+        self.authenticate(self.admin)
+
+        list_response = self.client.get(self.list_url())
+        uuids = [item["uuid"] for item in self.get_response_items(list_response)]
+        self.assertIn(str(self.designation.uuid), uuids)
+        self.assertNotIn(str(other_designation.uuid), uuids)
+
+        self.assertEqual(
+            self.client.get(self.detail_url(other_designation.uuid)).status_code,
+            status.HTTP_404_NOT_FOUND,
+        )
+
+        create_response = self.client.post(
+            self.list_url(),
+            {
+                "organization_uuid": str(other_org.uuid),
+                "name": "Cross Role",
+                "code": "XRL",
+                "level": 1,
+            },
+            format="json",
+        )
+        self.assertEqual(create_response.status_code, status.HTTP_403_FORBIDDEN)

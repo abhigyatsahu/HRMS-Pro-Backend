@@ -3,6 +3,7 @@ from django.urls import path
 from .views.organization_actions import (
     OrganizationActivateView,
     OrganizationDeactivateView,
+    OrganizationRestoreView,
 )
 from .views.organization_detail import (
     OrganizationDetailView,
@@ -17,7 +18,8 @@ from .views.branch import (
 )
 from .views.branch_actions import (
     BranchActivateView,
-    BranchDeactivateView
+    BranchDeactivateView,
+    BranchRestoreView,
 )
 
 urlpatterns = [
@@ -45,6 +47,11 @@ urlpatterns = [
         name="organization-deactivate",
     ),
     path(
+        "<uuid:uuid>/restore/",
+        OrganizationRestoreView.as_view(),
+        name="organization-restore",
+    ),
+    path(
         "branches/",
         BranchListCreateView.as_view(),
         name="branch-list-create",
@@ -66,5 +73,10 @@ urlpatterns = [
         "branches/<uuid:uuid>/deactivate/",
         BranchDeactivateView.as_view(),
         name="branch-deactivate",
+    ),
+    path(
+        "branches/<uuid:uuid>/restore/",
+        BranchRestoreView.as_view(),
+        name="branch-restore",
     ),
 ]

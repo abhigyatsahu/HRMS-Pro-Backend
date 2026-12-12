@@ -86,6 +86,7 @@ class Branch(SoftDeleteModel, TimeStampedModel):
                     "organization",
                     "code",
                 ],
+                condition=models.Q(is_deleted=False),
                 name="unique_branch_code_per_organization",
             ),
         ]

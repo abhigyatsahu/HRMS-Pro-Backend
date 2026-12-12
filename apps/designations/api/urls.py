@@ -36,7 +36,7 @@ urlpatterns = [
     ),
 
     path(
-        "<uuid:uuid>/",
+        "<uuid:uuid>/delete/",
         DesignationDeleteView.as_view(),
         name="designation-delete",
     ),

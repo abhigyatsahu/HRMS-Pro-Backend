@@ -1,5 +1,6 @@
 from rest_framework import serializers
 
+from apps.accounts.models import User
 from apps.departments.models import Department
 from apps.designations.models import Designation
 from apps.employees.models import Employee
@@ -60,6 +61,8 @@ class EmployeeSerializer(serializers.ModelSerializer):
     department = DepartmentNestedSerializer(read_only=True)
     designation = DesignationNestedSerializer(read_only=True)
     reporting_manager = ReportingManagerNestedSerializer(read_only=True)
+    user_uuid = serializers.UUIDField(source="user.uuid", read_only=True, allow_null=True)
+    user_email = serializers.EmailField(source="user.email", read_only=True, allow_null=True)
 
     full_name = serializers.CharField(read_only=True)
 
@@ -67,6 +70,8 @@ class EmployeeSerializer(serializers.ModelSerializer):
         model = Employee
         fields = [
             "uuid",
+            "user_uuid",
+            "user_email",
             "employee_code",
             "first_name",
             "middle_name",
@@ -102,6 +107,8 @@ class EmployeeSerializer(serializers.ModelSerializer):
         ]
         read_only_fields = [
             "uuid",
+            "user_uuid",
+            "user_email",
             "full_name",
             "is_deleted",
             "deleted_at",
@@ -111,6 +118,12 @@ class EmployeeSerializer(serializers.ModelSerializer):
 
 
 class EmployeeCreateSerializer(serializers.ModelSerializer):
+    user = serializers.SlugRelatedField(
+        slug_field="uuid",
+        queryset=User.objects.all(),
+        required=False,
+        allow_null=True,
+    )
     organization = serializers.UUIDField()
     branch = serializers.UUIDField()
     department = serializers.UUIDField()
@@ -149,6 +162,7 @@ class EmployeeCreateSerializer(serializers.ModelSerializer):
             "employment_type",
             "employment_status",
             "reporting_manager",
+            "user",
             "is_active",
         ]
 
@@ -223,10 +237,27 @@ class EmployeeCreateSerializer(serializers.ModelSerializer):
                 )
             })
 
+        user = attrs.get("user")
+        if user is not None:
+            if user.organization_id and user.organization_id != organization.id:
+                raise serializers.ValidationError({
+                    "user": "User does not belong to the selected organization."
+                })
+            if Employee.all_objects.filter(user=user).exists():
+                raise serializers.ValidationError({
+                    "user": "User is already linked to another employee."
+                })
+
         return attrs
 
 
 class EmployeeUpdateSerializer(serializers.ModelSerializer):
+    user = serializers.SlugRelatedField(
+        slug_field="uuid",
+        queryset=User.objects.all(),
+        required=False,
+        allow_null=True,
+    )
     organization = serializers.UUIDField(required=False)
     branch = serializers.UUIDField(required=False)
     department = serializers.UUIDField(required=False)
@@ -265,6 +296,7 @@ class EmployeeUpdateSerializer(serializers.ModelSerializer):
             "employment_type",
             "employment_status",
             "reporting_manager",
+            "user",
             "is_active",
         ]
 
@@ -326,7 +358,7 @@ class EmployeeUpdateSerializer(serializers.ModelSerializer):
     def validate_reporting_manager(self, value):
         manager = self._get_reporting_manager(value)
 
-        if self.instance and manager.pk == self.instance.pk:
+        if self.instance and manager and manager.pk == self.instance.pk:
             raise serializers.ValidationError(
                 "An employee cannot be their own reporting manager."
             )
@@ -372,5 +404,20 @@ class EmployeeUpdateSerializer(serializers.ModelSerializer):
                     "to the selected organization."
                 )
             })
+
+        if "user" in attrs and attrs["user"] is not None:
+            user = attrs["user"]
+            if user.organization_id and user.organization_id != organization.id:
+                raise serializers.ValidationError({
+                    "user": "User does not belong to the selected organization."
+                })
+            if (
+                Employee.all_objects.filter(user=user)
+                .exclude(pk=self.instance.pk)
+                .exists()
+            ):
+                raise serializers.ValidationError({
+                    "user": "User is already linked to another employee."
+                })
 
         return attrs

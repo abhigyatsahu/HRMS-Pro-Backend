@@ -1,0 +1,113 @@
+from django.urls import path
+
+from apps.payroll.views import (
+    EmployeeSalaryListCreateView,
+    EmployeeSalaryRevisionView,
+    GeneratePayslipView,
+    PayrollApproveView,
+    PayrollCalculateView,
+    PayrollCancelView,
+    PayrollMarkPaidView,
+    PayrollPeriodDetailView,
+    PayrollPeriodListCreateView,
+    PayrollRecalculateView,
+    PayrollRecordDetailView,
+    PayrollRecordListView,
+    PayslipDetailView,
+    PayslipDownloadView,
+    PayslipListView,
+    SalaryStructureDetailView,
+    SalaryStructureListCreateView,
+)
+
+urlpatterns = [
+    # Salary structures
+    path(
+        "salary-structures/",
+        SalaryStructureListCreateView.as_view(),
+        name="salary-structure-list-create",
+    ),
+    path(
+        "salary-structures/<uuid:uuid>/",
+        SalaryStructureDetailView.as_view(),
+        name="salary-structure-detail",
+    ),
+    # Employee salary assignments
+    path(
+        "employee-salaries/",
+        EmployeeSalaryListCreateView.as_view(),
+        name="employee-salary-list-create",
+    ),
+    path(
+        "employee-salaries/revise/",
+        EmployeeSalaryRevisionView.as_view(),
+        name="employee-salary-revise",
+    ),
+    # Payroll periods and processing
+    path(
+        "periods/",
+        PayrollPeriodListCreateView.as_view(),
+        name="payroll-period-list-create",
+    ),
+    path(
+        "periods/<uuid:uuid>/",
+        PayrollPeriodDetailView.as_view(),
+        name="payroll-period-detail",
+    ),
+    path(
+        "periods/<uuid:uuid>/calculate/",
+        PayrollCalculateView.as_view(),
+        name="payroll-period-calculate",
+    ),
+    path(
+        "periods/<uuid:uuid>/recalculate/",
+        PayrollRecalculateView.as_view(),
+        name="payroll-period-recalculate",
+    ),
+    path(
+        "periods/<uuid:uuid>/approve/",
+        PayrollApproveView.as_view(),
+        name="payroll-period-approve",
+    ),
+    path(
+        "periods/<uuid:uuid>/mark-paid/",
+        PayrollMarkPaidView.as_view(),
+        name="payroll-period-mark-paid",
+    ),
+    path(
+        "periods/<uuid:uuid>/cancel/",
+        PayrollCancelView.as_view(),
+        name="payroll-period-cancel",
+    ),
+    # Payroll records and payslips
+    path(
+        "records/",
+        PayrollRecordListView.as_view(),
+        name="payroll-record-list",
+    ),
+    path(
+        "records/<uuid:uuid>/",
+        PayrollRecordDetailView.as_view(),
+        name="payroll-record-detail",
+    ),
+    path(
+        "records/<uuid:uuid>/generate-payslip/",
+        GeneratePayslipView.as_view(),
+        name="payroll-generate-payslip",
+    ),
+    path(
+        "payslips/",
+        PayslipListView.as_view(),
+        name="payroll-payslip-list",
+    ),
+    path(
+        "payslips/<uuid:uuid>/",
+        PayslipDetailView.as_view(),
+        name="payroll-payslip-detail",
+    ),
+    path(
+        "payslips/<uuid:uuid>/download/",
+        PayslipDownloadView.as_view(),
+        name="payroll-payslip-download",
+    ),
+]

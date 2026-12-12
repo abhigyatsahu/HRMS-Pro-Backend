@@ -6,7 +6,11 @@ from apps.common.permissions import (
     DesignationReadPermission,
     DesignationDeletePermission,
 )
-from apps.common.utils import success_payload
+from apps.common.utils import (
+    enforce_organization_write_scope,
+    scope_queryset_to_organization,
+    success_payload,
+)
 
 from apps.designations.models import Designation
 from apps.designations.serializers import (
@@ -52,6 +56,13 @@ class DesignationListCreateView(
         "level",
         "name",
     )
+
+    def get_queryset(self):
+        return scope_queryset_to_organization(
+            Designation.objects.select_related("organization").all(),
+            self.request.user,
+            lookup="organization_id",
+        )
 
     def get_permissions(self):
         if self.request.method == "GET":
@@ -126,6 +137,11 @@ class DesignationListCreateView(
             raise_exception=True
         )
 
+        enforce_organization_write_scope(
+            request.user,
+            serializer.validated_data.get("organization_uuid"),
+        )
+
         designation = DesignationService.create(
             serializer.validated_data
         )
@@ -159,6 +175,13 @@ class DesignationDetailView(
     )
 
     lookup_field = "uuid"
+
+    def get_queryset(self):
+        return scope_queryset_to_organization(
+            Designation.objects.select_related("organization").all(),
+            self.request.user,
+            lookup="organization_id",
+        )
 
     def get_permissions(self):
         if self.request.method == "GET":

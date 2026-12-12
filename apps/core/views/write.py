@@ -18,8 +18,12 @@ class BaseWriteAPIView(
         Wrap every write request
         inside a database transaction.
         """
-        return super().dispatch(
-            request,
-            *args,
-            **kwargs,
-        )
+        if request.method in ("GET", "HEAD", "OPTIONS"):
+            return super().dispatch(request, *args, **kwargs)
+
+        with transaction.atomic():
+            return super().dispatch(
+                request,
+                *args,
+                **kwargs,
+            )

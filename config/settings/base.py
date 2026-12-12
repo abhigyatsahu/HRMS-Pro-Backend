@@ -169,6 +169,11 @@ SPECTACULAR_SETTINGS = {
     "DESCRIPTION": "API documentation for the HRMS Pro backend application.",
     "VERSION": "1.0.0",
     "SERVE_INCLUDE_SCHEMA": False,
+    "ENUM_NAME_OVERRIDES": {
+        "AttendanceStatusEnum": "apps.common.choices.attendance.AttendanceStatusChoices",
+        "LeaveStatusEnum": "apps.common.choices.leave.LeaveStatusChoices",
+        "PayrollPeriodStatusEnum": "apps.payroll.models.PayrollPeriod.Status",
+    },
 }
 
 
@@ -188,6 +193,8 @@ JWT_ACCESS_COOKIE = "access_token"
 JWT_REFRESH_COOKIE = "refresh_token"
 
 JWT_COOKIE_HTTPONLY = True
+
+JWT_COOKIE_SECURE = config("JWT_COOKIE_SECURE", default=False, cast=bool)
 
 JWT_COOKIE_SAMESITE = "Lax"
 

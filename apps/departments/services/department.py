@@ -167,3 +167,53 @@ class DepartmentService:
         )
 
         return department
+
+    @staticmethod
+    @transaction.atomic
+    def delete(department):
+        """
+        Soft delete a department.
+        """
+
+        if department.is_deleted:
+            return department
+
+        department.delete()
+
+        return department
+
+    @staticmethod
+    @transaction.atomic
+    def restore(department):
+        """
+        Restore a soft-deleted department.
+        """
+
+        if not department.is_deleted:
+            return department
+
+        if not department.organization.is_active:
+            raise BusinessRuleException(
+                "Cannot restore a department "
+                "belonging to an inactive organization."
+            )
+
+        existing_department = (
+            Department.objects
+            .filter(
+                organization=department.organization,
+                code=department.code,
+            )
+            .exclude(pk=department.pk)
+            .first()
+        )
+
+        if existing_department:
+            raise DuplicateResourceException(
+                f"Department code '{department.code}' "
+                "already exists for this organization."
+            )
+
+        department.restore()
+
+        return department
